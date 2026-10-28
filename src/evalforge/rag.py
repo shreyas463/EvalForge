@@ -33,15 +33,23 @@ def citations(answer: str) -> list[str]:
 class BM25Retriever:
     """In-memory corpus snapshot; edits after construction require a new instance."""
 
-    def __init__(self, directory: str | Path, *, chunk_words: int = 180):
+    def __init__(self, directory: str | Path, *, chunk_words: int = 180, chunk_overlap: int = 0):
         if isinstance(chunk_words, bool) or not isinstance(chunk_words, int) or chunk_words < 1:
             raise ValueError("chunk_words must be a positive integer")
+        if (
+            isinstance(chunk_overlap, bool)
+            or not isinstance(chunk_overlap, int)
+            or chunk_overlap < 0
+            or chunk_overlap >= chunk_words
+        ):
+            raise ValueError("chunk_overlap must be a nonnegative integer below chunk_words")
         root = Path(directory).resolve()
         if not root.is_dir():
             raise ValueError("documents must be a directory")
         files = sorted(root.rglob("*.md"))
         self.chunks = []
         manifest = []
+        step = chunk_words - chunk_overlap
         for path in files:
             if path.is_symlink() or not path.resolve().is_relative_to(root):
                 raise ValueError("document symlinks/outside-corpus paths are unsupported")
@@ -53,7 +61,7 @@ class BM25Retriever:
 
             def flush(section, heading, document_id):
                 words = " ".join(section).split()
-                for start in range(0, len(words), chunk_words):
+                for start in range(0, len(words), step):
                     body = " ".join(words[start : start + chunk_words])
                     digest = hashlib.sha256(f"{heading}\n{start}\n{body}".encode()).hexdigest()[:16]
                     chunk_id = f"{quote(document_id, safe='/.-_')}:{digest}"
@@ -78,13 +86,14 @@ class BM25Retriever:
             flush(section, heading, document_id)
         if not self.chunks:
             raise ValueError("corpus must contain nonempty Markdown passages")
+        fingerprint = {"documents": manifest, "chunk_words": chunk_words, "chunker": "markdown-v1"}
+        # Overlap 0 keeps the original fingerprint so unchanged corpora stay comparable.
+        if chunk_overlap:
+            fingerprint["chunk_overlap"] = chunk_overlap
         self.corpus_hash = hashlib.sha256(
-            json.dumps(
-                {"documents": manifest, "chunk_words": chunk_words, "chunker": "markdown-v1"},
-                ensure_ascii=False,
-                sort_keys=True,
-            ).encode()
+            json.dumps(fingerprint, ensure_ascii=False, sort_keys=True).encode()
         ).hexdigest()
+        self.chunk_words, self.chunk_overlap = chunk_words, chunk_overlap
         self.frequencies = [Counter(tokens(c["heading"] + " " + c["text"])) for c in self.chunks]
         self.lengths = [sum(f.values()) for f in self.frequencies]
         self.average_length = sum(self.lengths) / len(self.lengths)
@@ -121,8 +130,16 @@ class BM25Retriever:
 
 
 class RAGTarget:
-    def __init__(self, retriever: BM25Retriever, provider: Provider, *, top_k: int = 3):
+    def __init__(
+        self,
+        retriever: BM25Retriever,
+        provider: Provider,
+        *,
+        top_k: int = 3,
+        system_prompt: str = SYSTEM_PROMPT,
+    ):
         self.retriever, self.provider, self.top_k = retriever, provider, top_k
+        self.system_prompt = system_prompt
 
     def execute(self, case: EvalCase) -> TargetResult:
         # Only the question is read; evaluation labels never enter retrieval or generation.
@@ -142,7 +159,7 @@ class RAGTarget:
         try:
             completion = self.provider.complete(
                 [
-                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "system", "content": self.system_prompt},
                     {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
                 ]
             )

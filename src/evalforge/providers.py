@@ -64,6 +64,7 @@ class ChatProvider:
         retry_base_seconds: float = 0.5,
         retry_max_seconds: float = 10,
         max_completion_tokens: int | None = None,
+        require_api_key: bool = True,
         transport: httpx.BaseTransport | None = None,
     ):
         if timeout <= 0 or not math.isfinite(timeout):
@@ -79,10 +80,11 @@ class ChatProvider:
             retry_max_seconds,
         )
         self.max_completion_tokens, self.transport = max_completion_tokens, transport
+        self.require_api_key = require_api_key
 
     def complete(self, messages, *, json_output=False) -> Completion:
         key = os.environ.get(self.api_key_env)
-        if not key:
+        if not key and self.require_api_key:
             raise ProviderError(f"missing credential environment variable: {self.api_key_env}")
         budget = CURRENT_BUDGET.get()
         if (
@@ -117,7 +119,7 @@ class ChatProvider:
                     response = client.post(
                         f"{self.base_url}/chat/completions",
                         json=payload,
-                        headers={"Authorization": f"Bearer {key}"},
+                        headers={"Authorization": f"Bearer {key}"} if key else {},
                     )
                     response.raise_for_status()
             except httpx.HTTPStatusError as exc:

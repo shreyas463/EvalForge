@@ -99,7 +99,16 @@ set the credential locally and provide a model supported by your endpoint:
 python -m evalforge.demos.rag "What is the refund policy?" --model YOUR_CHAT_MODEL
 ```
 
-For an evaluated baseline/candidate pair, edit model IDs in `examples/rag/live.json`, then:
+A local OpenAI-compatible server needs no API key. With [Ollama](https://ollama.com) running and `llama3.2` pulled:
+
+```bash
+python -m evalforge.demos.rag "What is the refund policy?" --local
+evalforge run --config examples/rag/local.json
+```
+
+`--local` uses `http://127.0.0.1:11434/v1` and `llama3.2`. Pass `--base-url` and `--model` for another local server. `examples/rag/local.json` scores retrieval, citations, and whether each answer contains the labeled policy fact.
+
+For a hosted provider, edit model IDs in `examples/rag/live.json`, set the credential variable, then:
 
 ```bash
 evalforge run --config examples/rag/live.json
@@ -134,8 +143,10 @@ Search scores rank matches within one collection; they are not confidence scores
 quality scores across collections. The candidate lacks the refund policy, so this query finds no
 candidate passage. Edit your Markdown files and preview again to inspect the updated collection.
 
-RAG answer generation uses a real model provider; its configuration
-stays blocked until model IDs and local credentials are configured. **Refresh setup** rechecks
+RAG answer generation uses a real model provider. A hosted configuration
+stays blocked until model IDs and local credentials are configured. A local
+configuration with `require_api_key` set to false is ready without a credential.
+**Refresh setup** rechecks
 edited configuration files. Model runs also require confirmation and configured request, time
 and output-token limits. These limits are not a currency spending cap.
 

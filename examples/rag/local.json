@@ -1,0 +1,83 @@
+{
+  "dataset": "cases.jsonl",
+  "dataset_name": "support-rag",
+  "baseline": {
+    "kind": "rag",
+    "name": "complete-documents",
+    "documents": "documents/baseline",
+    "top_k": 3,
+    "chunk_overlap": 40,
+    "provider": {
+      "model": "llama3.2",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "require_api_key": false,
+      "max_completion_tokens": 400,
+      "max_attempts": 2
+    }
+  },
+  "candidate": {
+    "kind": "rag",
+    "name": "missing-refund-document",
+    "documents": "documents/candidate",
+    "top_k": 3,
+    "chunk_overlap": 40,
+    "provider": {
+      "model": "llama3.2",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "require_api_key": false,
+      "max_completion_tokens": 400,
+      "max_attempts": 2
+    }
+  },
+  "evaluators": [
+    {
+      "metric": "recall",
+      "kind": "retrieval_recall",
+      "options": {
+        "k": 3
+      }
+    },
+    {
+      "metric": "precision",
+      "kind": "retrieval_precision",
+      "options": {
+        "k": 3,
+        "threshold": 0.3
+      }
+    },
+    {
+      "metric": "citations",
+      "kind": "citation_validity"
+    },
+    {
+      "metric": "answer_facts",
+      "kind": "contains",
+      "options": {
+        "case_sensitive": false
+      }
+    }
+  ],
+  "gates": [
+    {
+      "metric": "recall",
+      "min_score": 1,
+      "max_regression": 0,
+      "critical": true
+    },
+    {
+      "metric": "citations",
+      "min_score": 1
+    },
+    {
+      "metric": "answer_facts",
+      "min_score": 1,
+      "max_regression": 0
+    }
+  ],
+  "execution": {
+    "concurrency": 2,
+    "max_provider_requests": 20,
+    "max_seconds": 180
+  },
+  "output_dir": "../../.evalforge"
+}

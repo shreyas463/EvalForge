@@ -145,7 +145,7 @@ class JobManager:
                     profile["issues"].append(
                         "Replace the placeholder model IDs in this configuration."
                     )
-                if not os.environ.get(provider.api_key_env):
+                if provider.require_api_key and not os.environ.get(provider.api_key_env):
                     profile["issues"].append(
                         f"Set {provider.api_key_env} locally before starting the dashboard. "
                         "Never paste a key into this page."
@@ -182,7 +182,9 @@ class JobManager:
             if not isinstance(target, (RAGConfig, RetrievalConfig)):
                 raise ValueError("source previews require two RAG targets")
             retriever = BM25Retriever(
-                path.parent / target.documents, chunk_words=target.chunk_words
+                path.parent / target.documents,
+                chunk_words=target.chunk_words,
+                chunk_overlap=target.chunk_overlap,
             )
             trace = retriever.retrieve(question.strip(), top_k=target.top_k)
             result[name] = {
@@ -311,8 +313,16 @@ class JobManager:
     def configure(self, profile_id, settings):
         if profile_id not in self.configs:
             raise KeyError("unknown registered configuration")
-        if set(settings) != {"model", "judge_model", "base_url", "api_key_env"} or any(
-            not isinstance(value, str) or len(value) > 500 for value in settings.values()
+        allowed = {"model", "judge_model", "base_url", "api_key_env", "require_api_key"}
+        require_api_key = settings.get("require_api_key", True)
+        if (
+            not {"model", "judge_model", "base_url", "api_key_env"} <= set(settings) <= allowed
+            or not isinstance(require_api_key, bool)
+            or any(
+                not isinstance(value, str) or len(value) > 500
+                for key, value in settings.items()
+                if key != "require_api_key"
+            )
         ):
             raise ValueError("provide model names, endpoint and credential-variable name only")
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,99}", settings["api_key_env"]):
@@ -329,6 +339,7 @@ class JobManager:
                 model=settings["model"],
                 base_url=settings["base_url"],
                 api_key_env=settings["api_key_env"],
+                require_api_key=require_api_key,
             )
         if snapshot["judge_provider"]:
             snapshot["judge_provider"]["model"] = settings["judge_model"] or settings["model"]

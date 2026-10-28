@@ -26,20 +26,32 @@ file names and optional search details. It rebuilds both collections on each pre
 Markdown appears on the next search. No credential is required, no answers are generated and
 no evaluation is saved. Missing AI setup blocks **Run evaluation**, not source previews.
 
-For AI answers, configure `OPENAI_API_KEY` locally (never commit a key), then:
+For a local answer with no API key, start an OpenAI-compatible server and pull a chat model.
+The default is Ollama at `http://127.0.0.1:11434/v1` with `llama3.2`:
+
+```bash
+python -m evalforge.demos.rag 'What is the refund policy?' --local
+evalforge run --config examples/rag/local.json
+```
+
+`--model` and `--base-url` override those defaults. `local.json` does not call a faithfulness
+judge, because that judge needs JSON object mode. It does check retrieval, citation membership,
+and literal policy facts in the answer. If the server is down, the command says where it looked.
+
+For a hosted provider, configure `OPENAI_API_KEY` locally (never commit a key), then:
 
 ```bash
 python -m evalforge.demos.rag 'What is the refund policy?' --model YOUR_CHAT_MODEL
 ```
 
 `YOUR_CHAT_MODEL` is a placeholder: replace it with the ID of a chat model supported by your
-provider. `--base-url` and `--api-key-env` support other OpenAI-compatible endpoints, including
-local model servers that support the adapter's Chat Completions options. The adapter requires
-a nonempty credential variable even when a local server ignores authentication. Output includes
-the actual generated answer, passages, citations and reported token usage. Calls may be paid.
+provider. `--base-url` and `--api-key-env` select another endpoint. Set `require_api_key` to
+false only for a server that ignores authentication. Output includes the actual generated answer,
+passages, citations and reported token usage. Hosted calls may be paid.
 
-To evaluate changes, edit `live.json`: replace both target model IDs and the judge model ID.
-The judge must support JSON object mode. Then:
+To evaluate changes on a hosted provider, edit `live.json`: replace both target model IDs and
+the judge model ID. The judge must support JSON object mode. `answer_facts` checks that each
+answer contains the case's `expected_facts`. Then:
 
 ```bash
 evalforge validate examples/rag/cases.jsonl

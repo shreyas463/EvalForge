@@ -17,6 +17,7 @@ def create_config(
     judge_model=None,
     base_url="https://api.openai.com/v1",
     api_key_env="OPENAI_API_KEY",
+    require_api_key=True,
     top_k=5,
 ):
     dataset_path = Path(dataset).resolve()
@@ -43,6 +44,7 @@ def create_config(
             "model": model,
             "base_url": base_url,
             "api_key_env": api_key_env,
+            "require_api_key": require_api_key,
             "max_completion_tokens": 400,
             "max_attempts": 2,
         }

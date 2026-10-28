@@ -35,7 +35,12 @@ The GitHub Actions workflow runs the offline approved-baseline application demo 
 `rag.py` implements a frozen UTF-8 Markdown corpus snapshot, heading-aware word-bounded
 chunks, content-derived chunk IDs, and in-memory BM25 search (positive log(1+RSJ odds),
 k1=1.5, b=0.75, unique query tokens, deterministic ties). Corpus SHA-256 includes document
-paths/content and chunk configuration. No embeddings, vector database or reranker exists yet.
+paths/content and chunk configuration. Optional `chunk_overlap` repeats words across
+adjacent windows; overlap 0 keeps the original corpus fingerprint. No embeddings, vector
+database or reranker exists yet. `require_api_key: false` lets a local OpenAI-compatible
+server generate answers without a credential. `examples/rag/local.json` targets
+`http://127.0.0.1:11434/v1` with `llama3.2` and scores literal `expected_facts` alongside
+retrieval. The hosted `live.json` path still requires a credential and a JSON-mode judge.
 The `rag` target reads only `case.input`, retrieves passages, and calls the configured chat
 provider with source IDs. It has no offline answer fallback. Typed optional `TargetResult.retrieval`
 captures query, corpus hash, retriever, requested K, ranked passage text/scores and parsed

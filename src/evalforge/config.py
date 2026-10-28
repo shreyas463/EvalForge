@@ -39,6 +39,7 @@ class ProviderConfig(Model):
     max_completion_tokens: Annotated[int, Field(ge=1)] | None = None
     input_cost_per_million: NonNegative | None = None
     output_cost_per_million: NonNegative | None = None
+    require_api_key: bool = True
 
     @model_validator(mode="after")
     def valid_endpoint(self):
@@ -92,12 +93,23 @@ class RecordedConfig(Model):
     records: Name
 
 
+def _check_chunk_overlap(config):
+    if config.chunk_overlap >= config.chunk_words:
+        raise ValueError("chunk_overlap must be smaller than chunk_words")
+    return config
+
+
 class RetrievalConfig(Model):
     kind: Literal["retrieval"]
     name: Name
     documents: Name
     top_k: Annotated[int, Field(ge=1, le=100)] = 5
     chunk_words: Annotated[int, Field(ge=1, le=2000)] = 180
+    chunk_overlap: Annotated[int, Field(ge=0, le=1999)] = 0
+
+    @model_validator(mode="after")
+    def valid_chunks(self):
+        return _check_chunk_overlap(self)
 
 
 class RAGConfig(Model):
@@ -107,6 +119,14 @@ class RAGConfig(Model):
     provider: ProviderConfig
     top_k: Annotated[int, Field(ge=1, le=100)] = 3
     chunk_words: Annotated[int, Field(ge=1, le=2000)] = 180
+    chunk_overlap: Annotated[int, Field(ge=0, le=1999)] = 0
+    system_prompt: str = SYSTEM_PROMPT
+
+    @model_validator(mode="after")
+    def valid_chunks(self):
+        if not self.system_prompt.strip():
+            raise ValueError("system_prompt must be nonempty")
+        return _check_chunk_overlap(self)
 
 
 TargetConfig = Annotated[
@@ -159,15 +179,20 @@ def build_target(config: TargetConfig, *, base_dir: Path | None = None):
         return target, snapshot
     if isinstance(config, (RAGConfig, RetrievalConfig)):
         retriever = BM25Retriever(
-            (base_dir or Path.cwd()) / config.documents, chunk_words=config.chunk_words
+            (base_dir or Path.cwd()) / config.documents,
+            chunk_words=config.chunk_words,
+            chunk_overlap=config.chunk_overlap,
         )
         snapshot["corpus_hash"] = retriever.corpus_hash
         snapshot["retriever"] = "bm25-v1"
         if isinstance(config, RetrievalConfig):
             return RetrievalTarget(retriever, top_k=config.top_k), snapshot
-        snapshot["system_prompt"] = SYSTEM_PROMPT
+        snapshot["system_prompt"] = config.system_prompt
         return RAGTarget(
-            retriever, ChatProvider(**config.provider.model_dump()), top_k=config.top_k
+            retriever,
+            ChatProvider(**config.provider.model_dump()),
+            top_k=config.top_k,
+            system_prompt=config.system_prompt,
         ), snapshot
     if isinstance(config, ChatConfig):
         prompt = config.system_prompt

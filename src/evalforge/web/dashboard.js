@@ -428,6 +428,12 @@ async function loadBaselines() {
     renderBaselineOptions(setup.profiles.find(profile => profile.id === runProfile.value));
   } catch (error) { document.querySelector('#baseline-history').textContent = error.message; }
 }
+function syncLocalCredential() {
+  const local = document.querySelector('#local-provider').checked;
+  const field = document.querySelector('#credential-variable');
+  field.required = !local;
+  field.disabled = local;
+}
 function fillModelSettings() {
   const profile = setup.profiles.find(profile => profile.id === runProfile.value);
   const provider = profile?.model_settings;
@@ -435,14 +441,18 @@ function fillModelSettings() {
   document.querySelector('#judge-name').value = profile?.judge_model?.startsWith('YOUR_') ? '' : profile?.judge_model ?? '';
   document.querySelector('#provider-url').value = provider?.base_url ?? '';
   document.querySelector('#credential-variable').value = provider?.api_key_env ?? '';
+  document.querySelector('#local-provider').checked = provider?.require_api_key === false;
+  syncLocalCredential();
   document.querySelector('#model-status').textContent = '';
 }
+document.querySelector('#local-provider').addEventListener('change', syncLocalCredential);
 document.querySelector('#model-settings').addEventListener('submit', async event => {
   event.preventDefault();
   const status = document.querySelector('#model-status');
+  const local = document.querySelector('#local-provider').checked;
   try {
-    await post('/api/configure',{profile_id:runProfile.value, settings:{model:document.querySelector('#model-name').value.trim(),judge_model:document.querySelector('#judge-name').value.trim(),base_url:document.querySelector('#provider-url').value.trim(),api_key_env:document.querySelector('#credential-variable').value.trim()}});
-    consent.checked = false; await loadSetup(); status.textContent = 'Settings saved. No model was called. Add the credential locally, restart the dashboard, then check setup before running AI evaluation.';
+    await post('/api/configure',{profile_id:runProfile.value, settings:{model:document.querySelector('#model-name').value.trim(),judge_model:document.querySelector('#judge-name').value.trim(),base_url:document.querySelector('#provider-url').value.trim(),api_key_env:document.querySelector('#credential-variable').value.trim() || 'OPENAI_API_KEY',require_api_key:!local}});
+    consent.checked = false; await loadSetup(); status.textContent = local ? 'Settings saved. No model was called. Start the local server, then run the evaluation.' : 'Settings saved. No model was called. Add the credential locally, restart the dashboard, then check setup before running AI evaluation.';
   } catch (error) { status.textContent = error.message; }
 });
 async function cancelJob(id) {

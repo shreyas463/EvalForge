@@ -125,6 +125,17 @@ def test_setup_generates_validated_offline_and_model_configs_without_calls(tmp_p
                 output,
             )
     assert not calls
+    local = tmp_path / "local.json"
+    create_config(
+        source / "cases.jsonl",
+        source / "documents/baseline",
+        source / "documents/candidate",
+        local,
+        model="llama3.2",
+        base_url="http://127.0.0.1:11434/v1",
+        require_api_key=False,
+    )
+    assert load_config(local).baseline.provider.require_api_key is False
     assert (
         main(
             [

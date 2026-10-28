@@ -584,6 +584,11 @@ def test_model_setup_updates_only_registered_configuration_without_calls(tmp_pat
     try:
         profile = manager.configure("0", settings)
         assert not profile["ready"]  # Credentials are still required for AI evaluation.
+        local = manager.configure("0", {**settings, "require_api_key": False})
+        assert local["ready"]
+        assert json.loads(path.read_text())["baseline"]["provider"]["require_api_key"] is False
+        with pytest.raises(ValueError, match="model names"):
+            manager.configure("0", {**settings, "require_api_key": "false"})
         saved = json.loads(path.read_text())
         assert saved["baseline"]["provider"]["model"] == "real-model-id"
         assert saved["judge_provider"]["model"] == "real-judge-id"

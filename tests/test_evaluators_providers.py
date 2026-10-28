@@ -169,6 +169,31 @@ def test_missing_key(monkeypatch):
         ChatProvider(model="test", api_key_env="TEST_KEY").complete([])
 
 
+def test_local_provider_omits_authorization_unless_a_key_is_set(monkeypatch):
+    monkeypatch.delenv("TEST_KEY", raising=False)
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers.get("Authorization"))
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]},
+        )
+
+    provider = ChatProvider(
+        model="llama3.2",
+        base_url="http://127.0.0.1:11434/v1",
+        api_key_env="TEST_KEY",
+        require_api_key=False,
+        transport=httpx.MockTransport(handler),
+    )
+    assert provider.complete([]).text == "ok"
+    assert seen == [None]
+    monkeypatch.setenv("TEST_KEY", "secret")
+    assert provider.complete([]).text == "ok"
+    assert seen[1] == "Bearer secret"
+
+
 @pytest.mark.parametrize("failure", ["timeout", "transport"])
 def test_http_timeout_and_transport_errors(monkeypatch, failure):
     monkeypatch.setenv("TEST_KEY", "secret")

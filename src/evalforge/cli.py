@@ -155,6 +155,11 @@ def main(argv=None) -> int:
     setup.add_argument("--judge-model")
     setup.add_argument("--base-url", default="https://api.openai.com/v1")
     setup.add_argument("--api-key-env", default="OPENAI_API_KEY")
+    setup.add_argument(
+        "--no-api-key",
+        action="store_true",
+        help="local server does not require a credential",
+    )
     benchmark = sub.add_parser(
         "import-squad", help="convert the pinned official SQuAD development file"
     )
@@ -243,6 +248,7 @@ def main(argv=None) -> int:
                 judge_model=args.judge_model,
                 base_url=args.base_url,
                 api_key_env=args.api_key_env,
+                require_api_key=not args.no_api_key,
                 top_k=args.top_k,
             )
             print(f"Ready: {path}. No model calls made. Enable it with dashboard --config PATH.")

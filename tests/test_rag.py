@@ -52,6 +52,19 @@ def test_chunking_preserves_headings_and_is_bounded(corpus):
             BM25Retriever(corpus, chunk_words=words)
 
 
+def test_chunk_overlap_shares_boundary_words_and_changes_the_fingerprint(corpus):
+    (corpus / "refund.md").write_text("# Refund\n" + " ".join(f"w{i}" for i in range(6)))
+    (corpus / "billing.md").unlink()
+    overlapped = BM25Retriever(corpus, chunk_words=4, chunk_overlap=2)
+    windows = [chunk["text"].split() for chunk in overlapped.chunks]
+    assert windows[0] == ["w0", "w1", "w2", "w3"]
+    assert windows[1] == ["w2", "w3", "w4", "w5"]
+    assert BM25Retriever(corpus, chunk_words=4).corpus_hash != overlapped.corpus_hash
+    for overlap in (4, -1, True):
+        with pytest.raises(ValueError):
+            BM25Retriever(corpus, chunk_words=4, chunk_overlap=overlap)
+
+
 def test_empty_and_symlink_corpora_rejected(tmp_path):
     with pytest.raises(ValueError):
         BM25Retriever(tmp_path)
@@ -228,7 +241,7 @@ def test_rag_config_and_complete_cli_pipeline(tmp_path, monkeypatch):
     target, snapshot = build_target(config.baseline, base_dir=examples)
     assert snapshot["corpus_hash"] == target.retriever.corpus_hash
     assert snapshot["system_prompt"]
-    assert len(build_evaluators(config)) == 4
+    assert len(build_evaluators(config)) == 5
     monkeypatch.setenv("OPENAI_API_KEY", "controlled-test-key")
     real_client = httpx.Client
 
@@ -256,6 +269,10 @@ def test_rag_config_and_complete_cli_pipeline(tmp_path, monkeypatch):
     assert retrieval["baseline"] == 1
     assert retrieval["candidate"] == pytest.approx(2 / 3)
     assert "refund_window" in retrieval["case_ids"]
+    facts = next(g for g in comparison["gates"] if g["rule"]["metric"] == "answer_facts")
+    assert facts["baseline"] == 1
+    assert facts["candidate"] == pytest.approx(2 / 3)
+    assert facts["status"] == "FAIL"
     assert "candidate retrieved sources" in (folder / "report.txt").read_text()
 
 
@@ -296,9 +313,11 @@ def test_rag_failure_keeps_retrieval_evidence(corpus, monkeypatch, capsys):
 def test_rag_demo_ai_path_with_controlled_provider(corpus, monkeypatch, capsys):
     from evalforge.demos.rag import main
 
+    seen = {}
+
     class ControlledProvider:
         def __init__(self, **kwargs):
-            pass
+            seen.update(kwargs)
 
         def complete(self, messages):
             return Completion(text="Controlled answer")
@@ -306,6 +325,74 @@ def test_rag_demo_ai_path_with_controlled_provider(corpus, monkeypatch, capsys):
     monkeypatch.setattr("evalforge.demos.rag.ChatProvider", ControlledProvider)
     assert main(["refund", "--documents", str(corpus), "--model", "test"]) == 0
     assert json.loads(capsys.readouterr().out)["output"] == "Controlled answer"
+    assert seen["require_api_key"] is True
+    assert main(["refund", "--documents", str(corpus), "--local"]) == 0
+    assert seen["require_api_key"] is False
+    assert seen["base_url"] == "http://127.0.0.1:11434/v1"
+    assert seen["model"] == "llama3.2"
+
+
+def test_local_demo_reports_a_down_server(corpus, monkeypatch, capsys):
+    from evalforge.demos.rag import main
+    from evalforge.providers import ProviderError
+
+    class Down:
+        def __init__(self, **kwargs):
+            pass
+
+        def complete(self, messages):
+            raise ProviderError("provider transport failed")
+
+    monkeypatch.setattr("evalforge.demos.rag.ChatProvider", Down)
+    assert main(["refund", "--documents", str(corpus), "--local"]) == 3
+    assert "11434" in capsys.readouterr().out
+
+    def boom(**kwargs):
+        raise ProviderError("provider transport failed")
+
+    monkeypatch.setattr("evalforge.demos.rag.ChatProvider", boom)
+    assert main(["refund", "--documents", str(corpus), "--local"]) == 3
+    assert "11434" in capsys.readouterr().err
+
+
+def test_local_rag_config_builds_without_a_credential(monkeypatch):
+    from evalforge.config import RAGConfig
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    examples = Path(__file__).resolve().parents[1] / "examples/rag"
+    config = load_config(examples / "local.json")
+    assert config.baseline.provider.require_api_key is False
+    assert config.judge_provider is None
+    target, snapshot = build_target(config.baseline, base_dir=examples)
+    assert target.provider.require_api_key is False
+    assert target.provider.base_url == "http://127.0.0.1:11434/v1"
+    assert snapshot["system_prompt"]
+    with pytest.raises(ValueError, match="chunk_overlap"):
+        RAGConfig(
+            kind="rag",
+            name="custom",
+            documents="documents/baseline",
+            provider={"model": "llama3.2", "require_api_key": False},
+            chunk_words=10,
+            chunk_overlap=10,
+        )
+    with pytest.raises(ValueError, match="system_prompt"):
+        RAGConfig(
+            kind="rag",
+            name="custom",
+            documents="documents/baseline",
+            provider={"model": "llama3.2", "require_api_key": False},
+            system_prompt="  ",
+        )
+    custom = RAGConfig(
+        kind="rag",
+        name="custom",
+        documents=str(examples / "documents/baseline"),
+        provider={"model": "llama3.2", "require_api_key": False},
+        system_prompt="Cite the passages.",
+    )
+    built, custom_snapshot = build_target(custom)
+    assert built.system_prompt == custom_snapshot["system_prompt"] == "Cite the passages."
 
 
 def test_metric_cutoff_is_passage_rank_not_unique_document_rank(corpus):

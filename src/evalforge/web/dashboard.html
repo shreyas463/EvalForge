@@ -33,9 +33,10 @@
         <p>This uses rules, not AI. It intentionally creates a passing run and a blocked run to demonstrate how EvalForge catches mistakes.</p>
       </details>
       <details><summary>Test actual model-generated RAG answers</summary>
-        <p>Configure the model IDs in examples/rag/live.json and set the provider credential locally. The model and judge must support the configured endpoint. Select its configuration above, confirm model calls and select Run evaluation. Or run in the terminal:</p>
-        <code>evalforge run --config examples/rag/live.json</code>
-        <p>This example compares a complete document collection with one missing the refund policy. Calls may be paid. Refresh results after the run finishes.</p>
+        <p>For a local OpenAI-compatible server, use examples/rag/local.json. It calls llama3.2 at http://127.0.0.1:11434/v1 and does not need an API key. Pull the model, then run:</p>
+        <code>python -m evalforge.demos.rag "What is the refund policy?" --local</code>
+        <code>evalforge run --config examples/rag/local.json</code>
+        <p>examples/rag/live.json is the hosted-provider configuration. Replace its model IDs, set the credential variable, and confirm the judge supports JSON object mode. Calls may be paid. Both examples compare a complete document collection with one missing the refund policy. Refresh results after the run finishes.</p>
       </details>
       <p class="muted">Refresh results reloads saved comparisons. Run evaluation starts a new job using an explicitly enabled configuration.</p>
     </section>
@@ -65,7 +66,8 @@
           <label>Judge model name<input id="judge-name" maxlength="500" placeholder="Leave blank to use the answer model"></label>
           <label>Provider address<input id="provider-url" maxlength="500" type="url" required></label>
           <label>Credential variable name<input id="credential-variable" maxlength="100" pattern="[A-Za-z_][A-Za-z0-9_]*" required></label>
-          <p>Use a variable name such as OPENAI_API_KEY, not the key itself. Saving changes the selected registered configuration file. It does not verify that the provider supports these models.</p>
+          <label><input id="local-provider" type="checkbox"> Local server does not need an API key</label>
+          <p>Use a variable name such as OPENAI_API_KEY, not the key itself. For Ollama or another local server, check the box and set the address to http://127.0.0.1:11434/v1. Saving changes the selected registered configuration file. It does not check that the server is running.</p>
           <button type="submit" id="save-model">Save model settings</button>
         </form>
         <p id="model-status" role="status" aria-live="polite"></p>
