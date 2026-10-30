@@ -38,6 +38,8 @@ evalforge run --config examples/rag/local.json
 judge, because that judge needs JSON object mode. It does check retrieval, citation membership,
 and literal policy facts in the answer. If the server is down, the command says where it looked.
 
+For Grok, export `XAI_API_KEY` and run `examples/rag/grok.json`. It uses `grok-4.7` for answers and the judge, and embedding model `v1` for hybrid retrieval and the `meaning` paraphrase score. Citations may be `[source:CHUNK_ID]`, `(source: CHUNK_ID)`, or `source: refunds.md` when that file was retrieved. One rewrite is requested when an answer has passages but no citation marker. Passage embeddings are cached under `.evalforge/indexes`. The dashboard source preview does not call that API.
+
 For a hosted provider, configure `OPENAI_API_KEY` locally (never commit a key), then:
 
 ```bash

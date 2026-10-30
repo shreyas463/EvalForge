@@ -139,6 +139,7 @@ class EvaluatorSpec(Model):
         "retrieval_recall",
         "retrieval_precision",
         "citation_validity",
+        "semantic_match",
         "faithfulness",
         "required_tools",
         "forbidden_tools",

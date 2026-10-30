@@ -41,6 +41,13 @@ database or reranker exists yet. `require_api_key: false` lets a local OpenAI-co
 server generate answers without a credential. `examples/rag/local.json` targets
 `http://127.0.0.1:11434/v1` with `llama3.2` and scores literal `expected_facts` alongside
 retrieval. The hosted `live.json` path still requires a credential and a JSON-mode judge.
+Optional per-target embeddings fuse with BM25 by reciprocal rank (`hybrid-v1`); passage
+vectors cache under `.evalforge/indexes` keyed by model and corpus hash. `semantic_match`
+scores cosine similarity between the answer and `reference_answer`. Citation checks accept
+`[source:ID]`, `(source: ID)`, and `source: ID`, including a retrieved document id. A single
+citation rewrite runs when passages were retrieved and the answer has no marker. Chat
+completions with `finish_reason` `end_turn` are complete answers. `examples/rag/grok.json`
+points both calls at `https://api.x.ai/v1`.
 The `rag` target reads only `case.input`, retrieves passages, and calls the configured chat
 provider with source IDs. It has no offline answer fallback. Typed optional `TargetResult.retrieval`
 captures query, corpus hash, retriever, requested K, ranked passage text/scores and parsed

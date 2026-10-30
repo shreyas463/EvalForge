@@ -6,7 +6,7 @@ from jsonschema.exceptions import SchemaError
 
 from evalforge.evaluators import DeterministicEvaluator, LLMJudge
 from evalforge.models import EvalCase, EvaluatorSpec, TargetResult
-from evalforge.providers import ChatProvider, Completion, ProviderError
+from evalforge.providers import ChatProvider, Completion, EmbeddingProvider, ProviderError
 from evalforge.targets import LLMTarget, LocalTarget, MockTarget
 
 CASE = EvalCase(
@@ -167,6 +167,43 @@ def test_missing_key(monkeypatch):
     monkeypatch.delenv("TEST_KEY", raising=False)
     with pytest.raises(ProviderError, match="missing credential"):
         ChatProvider(model="test", api_key_env="TEST_KEY").complete([])
+
+
+def test_end_turn_is_a_complete_answer(monkeypatch):
+    monkeypatch.setenv("TEST_KEY", "secret")
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "done"}, "finish_reason": "end_turn"}]},
+        )
+
+    provider = ChatProvider(
+        model="grok-4.7",
+        api_key_env="TEST_KEY",
+        transport=httpx.MockTransport(handler),
+    )
+    assert provider.complete([]).text == "done"
+
+
+def test_embeddings_parse_float_vectors(monkeypatch):
+    monkeypatch.setenv("XAI_API_KEY", "secret")
+
+    def handler(request):
+        body = json.loads(request.content)
+        assert body["input"] == ["passage: refund policy"]
+        assert request.url.path == "/v1/embeddings"
+        return httpx.Response(
+            200,
+            json={"data": [{"index": 0, "embedding": [1, 0, 0.5]}]},
+        )
+
+    vectors = EmbeddingProvider(
+        model="v1",
+        api_key_env="XAI_API_KEY",
+        transport=httpx.MockTransport(handler),
+    ).embed(["refund policy"])
+    assert vectors == [[1.0, 0.0, 0.5]]
 
 
 def test_local_provider_omits_authorization_unless_a_key_is_set(monkeypatch):

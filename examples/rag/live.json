@@ -87,7 +87,7 @@
   ],
   "execution": {
     "concurrency": 2,
-    "max_provider_requests": 30,
+    "max_provider_requests": 48,
     "max_seconds": 180
   },
   "output_dir": "../../.evalforge"

@@ -11,7 +11,7 @@ from pydantic import Field, JsonValue, model_validator
 
 from evalforge.agents import AGENT_KINDS, AgentEvaluator
 from evalforge.datasets import parse_json
-from evalforge.evaluators import DeterministicEvaluator, LLMJudge, RAGEvaluator
+from evalforge.evaluators import DeterministicEvaluator, LLMJudge, RAGEvaluator, SemanticEvaluator
 from evalforge.models import (
     EvaluatorSpec,
     ExecutionLimits,
@@ -20,8 +20,8 @@ from evalforge.models import (
     NonNegative,
     RegressionRule,
 )
-from evalforge.providers import ChatProvider
-from evalforge.rag import SYSTEM_PROMPT, BM25Retriever, RAGTarget, RetrievalTarget
+from evalforge.providers import ChatProvider, EmbeddingProvider
+from evalforge.rag import SYSTEM_PROMPT, BM25Retriever, HybridRetriever, RAGTarget, RetrievalTarget
 from evalforge.runner import RESERVED_METRICS
 from evalforge.targets import LLMTarget, LocalTarget, MockTarget
 from evalforge.traces import RecordedTarget
@@ -106,6 +106,7 @@ class RetrievalConfig(Model):
     top_k: Annotated[int, Field(ge=1, le=100)] = 5
     chunk_words: Annotated[int, Field(ge=1, le=2000)] = 180
     chunk_overlap: Annotated[int, Field(ge=0, le=1999)] = 0
+    embedding: ProviderConfig | None = None
 
     @model_validator(mode="after")
     def valid_chunks(self):
@@ -120,6 +121,8 @@ class RAGConfig(Model):
     top_k: Annotated[int, Field(ge=1, le=100)] = 3
     chunk_words: Annotated[int, Field(ge=1, le=2000)] = 180
     chunk_overlap: Annotated[int, Field(ge=0, le=1999)] = 0
+    embedding: ProviderConfig | None = None
+    repair_citations: bool = True
     system_prompt: str = SYSTEM_PROMPT
 
     @model_validator(mode="after")
@@ -143,6 +146,7 @@ class ExperimentConfig(Model):
     candidate: TargetConfig
     evaluators: list[EvaluatorSpec] = Field(min_length=1)
     judge_provider: ProviderConfig | None = None
+    embedding_provider: ProviderConfig | None = None
     gates: list[RegressionRule] = Field(min_length=1)
     output_dir: Name = ".evalforge"
     execution: ExecutionLimits = Field(default_factory=ExecutionLimits)
@@ -157,6 +161,10 @@ class ExperimentConfig(Model):
             and self.judge_provider is None
         ):
             raise ValueError("judge evaluator requires judge_provider")
+        if any(e.kind == "semantic_match" for e in self.evaluators) and (
+            self.embedding_provider is None
+        ):
+            raise ValueError("semantic_match requires embedding_provider")
         if any(g.metric not in set(names) | RESERVED_METRICS for g in self.gates):
             raise ValueError("gate references unknown metric")
         return self
@@ -178,13 +186,22 @@ def build_target(config: TargetConfig, *, base_dir: Path | None = None):
         snapshot["evidence_mode"] = "recorded"
         return target, snapshot
     if isinstance(config, (RAGConfig, RetrievalConfig)):
-        retriever = BM25Retriever(
-            (base_dir or Path.cwd()) / config.documents,
+        root = base_dir or Path.cwd()
+        lexical = BM25Retriever(
+            root / config.documents,
             chunk_words=config.chunk_words,
             chunk_overlap=config.chunk_overlap,
         )
-        snapshot["corpus_hash"] = retriever.corpus_hash
+        retriever = lexical
+        snapshot["corpus_hash"] = lexical.corpus_hash
         snapshot["retriever"] = "bm25-v1"
+        if config.embedding is not None:
+            retriever = HybridRetriever(
+                lexical,
+                EmbeddingProvider(**_embedding_kwargs(config.embedding)),
+                cache_dir=root / ".evalforge" / "indexes",
+            )
+            snapshot["retriever"] = "hybrid-v1"
         if isinstance(config, RetrievalConfig):
             return RetrievalTarget(retriever, top_k=config.top_k), snapshot
         snapshot["system_prompt"] = config.system_prompt
@@ -193,6 +210,7 @@ def build_target(config: TargetConfig, *, base_dir: Path | None = None):
             ChatProvider(**config.provider.model_dump()),
             top_k=config.top_k,
             system_prompt=config.system_prompt,
+            repair_citations=config.repair_citations,
         ), snapshot
     if isinstance(config, ChatConfig):
         prompt = config.system_prompt
@@ -226,6 +244,26 @@ def build_evaluators(config: ExperimentConfig):
             evaluators.append(AgentEvaluator(spec))
         elif spec.kind in {"retrieval_recall", "retrieval_precision", "citation_validity"}:
             evaluators.append(RAGEvaluator(spec))
+        elif spec.kind == "semantic_match":
+            spec.provider_config = config.embedding_provider.model_dump(mode="json")
+            evaluators.append(
+                SemanticEvaluator(
+                    spec, EmbeddingProvider(**_embedding_kwargs(config.embedding_provider))
+                )
+            )
         else:
             evaluators.append(DeterministicEvaluator(spec))
     return evaluators
+
+
+def _embedding_kwargs(config: ProviderConfig) -> dict:
+    return {
+        "model": config.model,
+        "base_url": config.base_url,
+        "api_key_env": config.api_key_env,
+        "require_api_key": config.require_api_key,
+        "timeout": config.timeout,
+        "max_attempts": config.max_attempts,
+        "retry_base_seconds": config.retry_base_seconds,
+        "retry_max_seconds": config.retry_max_seconds,
+    }

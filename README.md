@@ -108,6 +108,8 @@ evalforge run --config examples/rag/local.json
 
 `--local` uses `http://127.0.0.1:11434/v1` and `llama3.2`. Pass `--base-url` and `--model` for another local server. `examples/rag/local.json` scores retrieval, citations, and whether each answer contains the labeled policy fact.
 
+Grok uses the same chat client. `examples/rag/grok.json` calls `grok-4.7` and embedding model `v1` at `https://api.x.ai/v1` with `XAI_API_KEY`. Retrieval fuses word search with embedding similarity, a missing `[source:...]` marker gets one rewrite, and `meaning` scores a paraphrase of the reference answer. A finished reply with `finish_reason` `end_turn` counts as a complete answer. Passage vectors are cached under `.evalforge/indexes` next to the config. Source preview stays word search and does not call the embedding API.
+
 For a hosted provider, edit model IDs in `examples/rag/live.json`, set the credential variable, then:
 
 ```bash

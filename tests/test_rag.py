@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import httpx
@@ -9,7 +10,7 @@ from evalforge.config import build_evaluators, build_target, load_config
 from evalforge.evaluators import LLMJudge, RAGEvaluator
 from evalforge.models import EvalCase, EvaluatorSpec, RetrievalTrace, RetrievedPassage, TargetResult
 from evalforge.providers import ChatProvider, Completion
-from evalforge.rag import BM25Retriever, RAGTarget, citations
+from evalforge.rag import BM25Retriever, HybridRetriever, RAGTarget, citations
 
 
 @pytest.fixture
@@ -176,6 +177,15 @@ def test_missing_invalid_and_mismatched_evidence(corpus):
         evaluator("retrieval_recall").evaluate(case, TargetResult(status="ERROR", error="x")).status
         == "SKIPPED"
     )
+
+
+def test_citations_accept_document_ids_and_plain_source_markers(corpus):
+    case = EvalCase(id="x", input="refund")
+    answer = "See source: refund.md."
+    result = traced_target(corpus, output=answer)
+    assert citations(answer) == ["refund.md"]
+    assert evaluator("citation_validity").evaluate(case, result).score == 1
+    assert citations("[source:a] [source:a] (source: b)") == ["a", "b"]
 
 
 def test_citations_check_membership_not_truth(corpus):
@@ -353,6 +363,117 @@ def test_local_demo_reports_a_down_server(corpus, monkeypatch, capsys):
     monkeypatch.setattr("evalforge.demos.rag.ChatProvider", boom)
     assert main(["refund", "--documents", str(corpus), "--local"]) == 3
     assert "11434" in capsys.readouterr().err
+
+
+def test_citation_repair_runs_only_when_the_answer_has_no_marker(corpus):
+    calls = []
+
+    class Repairing:
+        def complete(self, messages, *, json_output=False):
+            calls.append(messages[0]["content"])
+            if len(calls) == 1:
+                return Completion(text="Refunds last fourteen days.")
+            chunk = json.loads(messages[1]["content"])["passages"][0]["chunk_id"]
+            return Completion(text=f"Refunds last fourteen days. [source:{chunk}]")
+
+    result = RAGTarget(BM25Retriever(corpus), Repairing(), top_k=1).execute(
+        EvalCase(id="q", input="refund policy")
+    )
+    assert len(calls) == 2
+    assert result.retrieval.citations
+    assert citations(result.output) == result.retrieval.citations
+    calls.clear()
+    cited = RAGTarget(BM25Retriever(corpus), Repairing(), top_k=1, repair_citations=False).execute(
+        EvalCase(id="q", input="refund policy")
+    )
+    assert len(calls) == 1
+    assert cited.retrieval.citations == []
+
+
+def test_hybrid_search_finds_a_paraphrase_and_reuses_the_index(corpus, tmp_path):
+    class Vectors:
+        model = "v1"
+
+        def __init__(self):
+            self.passage_calls = 0
+
+        def embed(self, texts, *, role="passage"):
+            if role == "passage":
+                self.passage_calls += 1
+            rows = []
+            for text in texts:
+                tokens = set(re.findall(r"\w+", text.casefold()))
+                refund = any(
+                    token.startswith("refund") or token in {"money", "back"} for token in tokens
+                )
+                invoice = any("invoice" in token or token == "billing" for token in tokens)
+                rows.append([float(refund), float(invoice), 1.0])
+            return rows
+
+    embedder = Vectors()
+    retriever = HybridRetriever(BM25Retriever(corpus), embedder, cache_dir=tmp_path)
+    found = retriever.retrieve("how do I get my money back", top_k=1)
+    assert found.retriever == "hybrid-v1"
+    assert found.passages[0].document_id == "refund.md"
+    assert embedder.passage_calls == 1
+    again = retriever.retrieve("how do I get my money back", top_k=1)
+    assert again.passages[0].document_id == "refund.md"
+    assert embedder.passage_calls == 1
+    assert list(tmp_path.glob("*.json"))
+
+
+def test_semantic_match_accepts_a_paraphrase():
+    from evalforge.evaluators import SemanticEvaluator
+
+    class Vectors:
+        def embed(self, texts, *, role="passage"):
+            rows = []
+            for text in texts:
+                tokens = set(re.findall(r"\w+", text.casefold()))
+                rows.append(
+                    [
+                        float(
+                            any(token.startswith("refund") or token == "days" for token in tokens)
+                        ),
+                        float("invoice" in text.casefold()),
+                    ]
+                )
+            return rows
+
+    evaluator = SemanticEvaluator(
+        EvaluatorSpec(metric="meaning", kind="semantic_match", options={"threshold": 0.5}),
+        Vectors(),
+    )
+    case = EvalCase(
+        id="q",
+        input="refund",
+        reference_answer="Refunds are available only within 14 days of purchase.",
+    )
+    paraphrase = evaluator.evaluate(case, TargetResult(output="Refunds are allowed for 14 days."))
+    unrelated = evaluator.evaluate(case, TargetResult(output="Download the latest invoice."))
+    assert paraphrase.status == "PASS"
+    assert unrelated.status == "FAIL"
+    assert unrelated.score < paraphrase.score
+
+
+def test_grok_config_is_hybrid_and_blocks_without_a_key(tmp_path, monkeypatch):
+    from evalforge.jobs import JobManager
+
+    monkeypatch.delenv("XAI_API_KEY", raising=False)
+    examples = Path(__file__).resolve().parents[1] / "examples/rag"
+    config = load_config(examples / "grok.json")
+    assert config.embedding_provider.model == "v1"
+    assert any(item.kind == "semantic_match" for item in config.evaluators)
+    target, snapshot = build_target(config.baseline, base_dir=examples)
+    assert snapshot["retriever"] == "hybrid-v1"
+    assert target.repair_citations is True
+    manager = JobManager(tmp_path, [examples / "grok.json"])
+    try:
+        profile = manager.profiles()[0]
+        assert not profile["ready"]
+        assert any("XAI_API_KEY" in issue for issue in profile["issues"])
+    finally:
+        manager.close()
 
 
 def test_local_rag_config_builds_without_a_credential(monkeypatch):

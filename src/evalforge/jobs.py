@@ -111,13 +111,21 @@ class JobManager:
             dataset = load_jsonl(path.parent / config.dataset)
             evaluators = build_evaluators(config)
             profile["process_timeout_seconds"] = min(config.execution.max_seconds or 300, 3600) + 15
-            providers = [
+            chat_providers = [
                 target.provider
                 for target in (config.baseline, config.candidate)
                 if isinstance(target, (ChatConfig, RAGConfig))
             ]
+            embedding_providers = [
+                target.embedding
+                for target in (config.baseline, config.candidate)
+                if isinstance(target, (RAGConfig, RetrievalConfig)) and target.embedding
+            ]
             if config.judge_provider:
-                providers.append(config.judge_provider)
+                chat_providers.append(config.judge_provider)
+            if config.embedding_provider:
+                embedding_providers.append(config.embedding_provider)
+            providers = chat_providers + embedding_providers
             profile.update(
                 name=f"{config.dataset_name or dataset.name} · {path.name}",
                 questions=len(dataset.cases),
@@ -153,7 +161,7 @@ class JobManager:
             if providers and (
                 config.execution.max_provider_requests is None
                 or config.execution.max_seconds is None
-                or any(provider.max_completion_tokens is None for provider in providers)
+                or any(provider.max_completion_tokens is None for provider in chat_providers)
             ):
                 profile["issues"].append(
                     "Browser model runs require request, time and output-token limits "

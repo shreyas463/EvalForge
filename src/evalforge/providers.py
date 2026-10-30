@@ -33,6 +33,10 @@ class ProviderError(RuntimeError):
     """Sanitized provider failure; never includes keys or response bodies."""
 
 
+# xAI chat completions can finish a complete answer with end_turn.
+COMPLETE_FINISH_REASONS = {"stop", "end_turn"}
+
+
 def retry_after_seconds(value):
     if value is None:
         return None
@@ -197,8 +201,10 @@ class ChatProvider:
                 budget.observe_cost(usage_result.cost)
                 accounted = True
             choice = data["choices"][0]
-            if choice.get("finish_reason") != "stop":
+            if choice.get("finish_reason") not in COMPLETE_FINISH_REASONS:
                 raise ValueError("incomplete generation")
+            if not isinstance(choice["message"].get("content"), str):
+                raise ValueError("missing text")
             return Completion(
                 text=choice["message"]["content"],
                 input_tokens=inputs,
@@ -211,3 +217,109 @@ class ChatProvider:
                 # A missing/invalid usage record cannot be treated as a free call.
                 budget.observe_cost(None)
             raise ProviderError("provider returned invalid or incomplete completion") from None
+
+
+class EmbeddingProvider:
+    """OpenAI-compatible /embeddings client. Passage and query texts are prefixed."""
+
+    def __init__(
+        self,
+        *,
+        model: str,
+        base_url: str = "https://api.x.ai/v1",
+        api_key_env: str = "XAI_API_KEY",
+        require_api_key: bool = True,
+        timeout: float = 60,
+        max_attempts: int = 1,
+        retry_base_seconds: float = 0.5,
+        retry_max_seconds: float = 10,
+        transport: httpx.BaseTransport | None = None,
+    ):
+        if timeout <= 0 or not math.isfinite(timeout):
+            raise ValueError("timeout must be positive and finite")
+        if not 1 <= max_attempts <= 10 or retry_base_seconds < 0 or retry_max_seconds < 0:
+            raise ValueError("invalid retry limits")
+        self.model, self.base_url, self.api_key_env = model, base_url.rstrip("/"), api_key_env
+        self.require_api_key, self.timeout = require_api_key, timeout
+        self.max_attempts, self.retry_base, self.retry_max = (
+            max_attempts,
+            retry_base_seconds,
+            retry_max_seconds,
+        )
+        self.transport = transport
+
+    def embed(self, texts: list[str], *, role: str = "passage") -> list[list[float]]:
+        if role not in {"passage", "query"}:
+            raise ValueError("embedding role must be passage or query")
+        if not texts:
+            return []
+        if any(not isinstance(text, str) or not text.strip() for text in texts):
+            raise ValueError("embedding input must be nonempty text")
+        key = os.environ.get(self.api_key_env)
+        if not key and self.require_api_key:
+            raise ProviderError(f"missing credential environment variable: {self.api_key_env}")
+        payload = {
+            "model": self.model,
+            "input": [f"{role}: {text}" for text in texts],
+            "encoding_format": "float",
+        }
+        budget = CURRENT_BUDGET.get()
+        deadline = time.monotonic() + self.timeout
+        error = None
+        for attempt in range(1, self.max_attempts + 1):
+            remaining = deadline - time.monotonic()
+            if budget:
+                budget.check_deadline()
+                experiment_remaining = budget.remaining_seconds()
+                if experiment_remaining is not None:
+                    remaining = min(remaining, experiment_remaining)
+            if remaining <= 0:
+                raise ProviderError("embedding deadline exhausted")
+            if budget:
+                budget.reserve_request(retry=attempt > 1)
+            retryable = False
+            try:
+                with httpx.Client(timeout=remaining, transport=self.transport) as client:
+                    response = client.post(
+                        f"{self.base_url}/embeddings",
+                        json=payload,
+                        headers={"Authorization": f"Bearer {key}"} if key else {},
+                    )
+                    response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                retryable = exc.response.status_code in {408, 429, 500, 502, 503, 504}
+                error = f"embedding HTTP {exc.response.status_code}"
+            except httpx.TimeoutException:
+                retryable, error = True, "embedding request timed out"
+            except httpx.HTTPError:
+                retryable, error = True, "embedding transport failed"
+            else:
+                # Request count is reserved above. Embedding prices are not estimated here.
+                return _parse_embeddings(response, len(texts))
+            if not retryable or attempt == self.max_attempts:
+                raise ProviderError(error) from None
+            delay = random.uniform(0, min(self.retry_max, self.retry_base * 2 ** (attempt - 1)))
+            if delay >= deadline - time.monotonic():
+                raise ProviderError(f"{error}; retry delay exceeds available deadline") from None
+            time.sleep(delay)
+        raise ProviderError(error or "embedding failed")
+
+
+def _parse_embeddings(response, count):
+    try:
+        rows = response.json()["data"]
+        ordered = sorted(rows, key=lambda row: row["index"])
+        vectors = [row["embedding"] for row in ordered]
+        if len(vectors) != count or len({len(vector) for vector in vectors}) != 1:
+            raise ValueError("shape")
+        if any(
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not math.isfinite(value)
+            for vector in vectors
+            for value in vector
+        ):
+            raise ValueError("value")
+        return [[float(value) for value in vector] for vector in vectors]
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+        raise ProviderError("embedding response was invalid") from None

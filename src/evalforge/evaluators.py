@@ -11,8 +11,8 @@ from referencing import Registry
 
 from evalforge.datasets import parse_json
 from evalforge.models import EvalCase, EvaluatorResult, EvaluatorSpec, Model, Score, TargetResult
-from evalforge.providers import Provider
-from evalforge.rag import citations
+from evalforge.providers import Provider, ProviderError
+from evalforge.rag import citations, cosine
 
 
 class Evaluator(Protocol):
@@ -277,14 +277,14 @@ class RAGEvaluator:
             return self.result("ERROR", None, "citation trace differs from answer")
         if self.spec.kind == "citation_validity":
             cited = citations(target.output)
-            valid = {p.chunk_id for p in trace.passages}
+            valid = {p.chunk_id for p in trace.passages} | {p.document_id for p in trace.passages}
             invalid = [c for c in cited if c not in valid]
             score = (
                 (sum(c in valid for c in cited) / len(cited))
                 if cited
                 else float(not self.spec.options.get("require_citations", True))
             )
-            reason = "citation source membership only; not semantic support"
+            reason = "citation membership in retrieved chunks or documents; not semantic support"
             details = {"invalid_citations": invalid, "citation_count": len(cited)}
         else:
             labels = case.metadata.get("relevant_document_ids")
@@ -314,4 +314,50 @@ class RAGEvaluator:
             score,
             reason,
             **details,
+        )
+
+
+class SemanticEvaluator:
+    """Cosine similarity of the answer and the reference. Paraphrases can pass."""
+
+    def __init__(self, spec: EvaluatorSpec, embedder):
+        if spec.kind != "semantic_match" or set(spec.options) - {"threshold"}:
+            raise ValueError("unsupported semantic match options")
+        threshold = spec.options.get("threshold", 0.5)
+        if (
+            isinstance(threshold, bool)
+            or not isinstance(threshold, (int, float))
+            or not 0 <= threshold <= 1
+        ):
+            raise ValueError("semantic threshold must be in [0,1]")
+        self.spec, self.embedder = spec, embedder
+
+    def evaluate(self, case, target):
+        if target.status != "SUCCESS":
+            return self._result("SKIPPED", None, "target execution failed")
+        if not case.reference_answer:
+            return self._result("SKIPPED", None, "no reference answer")
+        if not target.output or not target.output.strip():
+            return self._result("FAIL", 0, "empty answer")
+        try:
+            answer, reference = self.embedder.embed(
+                [target.output, case.reference_answer], role="passage"
+            )
+            score = min(1.0, max(0.0, cosine(answer, reference)))
+        except (ProviderError, ValueError) as exc:
+            return self._result("ERROR", None, str(exc))
+        threshold = self.spec.options.get("threshold", 0.5)
+        return self._result(
+            "PASS" if score >= threshold else "FAIL",
+            score,
+            f"cosine similarity {score:.4f}",
+        )
+
+    def _result(self, status, score, explanation):
+        return EvaluatorResult(
+            metric=self.spec.metric,
+            evaluator_version=self.spec.version,
+            status=status,
+            score=score,
+            explanation=explanation,
         )
