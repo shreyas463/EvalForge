@@ -259,17 +259,28 @@ def test_cached_completion_does_not_spend_again(tmp_path, monkeypatch):
         cache_dir=tmp_path,
         transport=httpx.MockTransport(handler),
     )
-    budget = RunBudget(ExecutionLimits(max_observed_cost=0.2))
+    budget = RunBudget(ExecutionLimits(max_observed_cost=0.5))
     token = CURRENT_BUDGET.set(budget)
     try:
         assert provider.complete([{"role": "user", "content": "refund"}]).cost == 0.2
         monkeypatch.delenv("TEST_KEY")
         cached = provider.complete([{"role": "user", "content": "refund"}])
-        assert cached.text == "ok" and cached.cost == 0
+        assert cached.text == "ok" and cached.cost == 0 and cached.attempts == 0
         assert budget.observed_cost == 0.2 and budget.requests == 1
+        monkeypatch.setenv("TEST_KEY", "secret")
+        other = ChatProvider(
+            model="openai/gpt-4.1-mini",
+            base_url="https://openrouter.ai/api/v1",
+            api_key_env="TEST_KEY",
+            cache_dir=tmp_path,
+            transport=httpx.MockTransport(handler),
+        )
+        again = other.complete([{"role": "user", "content": "refund"}])
+        assert again.attempts == 1 and again.cost == 0.2
+        assert budget.requests == 2
     finally:
         CURRENT_BUDGET.reset(token)
-    assert calls == ["refund"]
+    assert calls == ["refund", "refund"]
 
 
 def test_embeddings_can_omit_role_prefixes_and_record_cost(monkeypatch):

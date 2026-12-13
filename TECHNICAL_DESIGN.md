@@ -55,7 +55,8 @@ The index cache key includes that choice. `examples/rag/openrouter.json` calls
 cap. Provider `usage.cost` is the recorded spend when it is a finite number; configured token
 prices are the fallback. Embedding calls update that shared total. Reports label each gate
 with the kind of evidence it measures. Identical chat and judge requests are reused from
-`.evalforge/completions`; a cache hit is not billed and does not use a request. The dashboard edits baseline and candidate models
+`.evalforge/completions`. The key includes the endpoint. A hit is not billed, does not use a
+request, and records zero attempts. The dashboard edits baseline and candidate models
 separately, and source preview is explicitly BM25.
 The `rag` target reads only `case.input`, retrieves passages, and calls the configured chat
 provider with source IDs. It has no offline answer fallback. Typed optional `TargetResult.retrieval`

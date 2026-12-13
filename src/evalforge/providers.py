@@ -24,7 +24,7 @@ class Completion(Model):
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
     cost: NonNegative | None = None
-    attempts: int = Field(default=1, ge=1)
+    attempts: int = Field(default=1, ge=0)
 
 
 class Provider(Protocol):
@@ -252,6 +252,7 @@ class ChatProvider:
             material = json.dumps(
                 {
                     "model": self.model,
+                    "base_url": self.base_url,
                     "temperature": self.temperature,
                     "max_completion_tokens": self.max_completion_tokens,
                     "json_output": json_output,
@@ -277,6 +278,7 @@ class ChatProvider:
                 input_tokens=saved.get("input_tokens"),
                 output_tokens=saved.get("output_tokens"),
                 cost=0,
+                attempts=0,
             )
         except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError, ValidationError):
             return None
