@@ -10,6 +10,30 @@ def _value(value):
     return "n/a" if value is None else f"{value:.6g}"
 
 
+# What the score is allowed to mean. These are labels, not extra checks.
+METRIC_EVIDENCE = {
+    "exact_match": "exact text match against the reference answer",
+    "contains": "required substring, not a paraphrase check",
+    "excludes": "forbidden substring",
+    "regex": "regular expression",
+    "json_schema": "JSON schema",
+    "numeric": "numeric tolerance",
+    "judge": "uncalibrated model judgment",
+    "retrieval_recall": "labeled document recall",
+    "retrieval_precision": "labeled document precision",
+    "citation_validity": "citation membership in retrieved sources, not claim support",
+    "semantic_match": "cosine similarity to the reference answer, not retrieval",
+    "faithfulness": "uncalibrated model judgment against retrieved passages",
+    "required_tools": "required tool calls",
+    "forbidden_tools": "forbidden tool calls",
+    "tool_order": "tool call order",
+    "tool_arguments": "tool argument values",
+    "tool_efficiency": "tool call count",
+    "tool_recovery": "recovery after a failed tool",
+    "task_completion": "reported task completion flag",
+}
+
+
 def render_report(baseline: Run, candidate: Run, comparison: Comparison) -> str:
     lines = [
         f"EvalForge Quality Gate: {comparison.status}",
@@ -19,6 +43,7 @@ def render_report(baseline: Run, candidate: Run, comparison: Comparison) -> str:
         "",
         "Metric | Baseline | Candidate | Delta | Samples | Gate",
     ]
+    evidence = {spec.metric: METRIC_EVIDENCE.get(spec.kind) for spec in baseline.evaluators}
     for gate in comparison.gates:
         label = gate.rule.metric + (f" [{gate.rule.category}]" if gate.rule.category else "")
         lines.append(
@@ -26,6 +51,8 @@ def render_report(baseline: Run, candidate: Run, comparison: Comparison) -> str:
             f"{_value(gate.delta)} | {gate.samples} | {gate.status} ({gate.rule.severity})"
         )
         lines.append(f"  {gate.explanation}")
+        if evidence.get(gate.rule.metric):
+            lines.append(f"  evidence: {evidence[gate.rule.metric]}")
         if gate.case_ids:
             lines.append(f"  affected cases: {', '.join(gate.case_ids)}")
     lines.extend(

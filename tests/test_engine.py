@@ -243,7 +243,8 @@ def test_baseline_error_report_is_visible(dataset):
 
     baseline = run(dataset, {"b": "reset"})
     candidate = run(dataset, {"a": "14 days", "b": "reset"})
-    comparison = compare(baseline, candidate, [RegressionRule(min_score=0.5)])
+    comparison = compare(baseline, candidate, [RegressionRule(metric="accuracy", min_score=0.5)])
     report = render_report(baseline, candidate, comparison)
     assert "Baseline target error [a]" in report
+    assert "evidence: exact text match against the reference answer" in report
     assert comparison.status == "ERROR"
