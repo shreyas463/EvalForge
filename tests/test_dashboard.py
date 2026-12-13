@@ -378,6 +378,7 @@ def test_rag_preview_searches_real_corpora_without_models_or_labels(tmp_path, mo
         monkeypatch.setattr("evalforge.jobs.load_jsonl", forbidden)
         result = manager.preview_retrieval("0", "  refund  ")
         assert result["mode"] == "retrieval_only"
+        assert result["retriever"] == "bm25-v1"
         assert result["question"] == "refund"
         assert result["baseline"]["documents"] == 3
         assert result["candidate"]["documents"] == 2
@@ -591,7 +592,25 @@ def test_model_setup_updates_only_registered_configuration_without_calls(tmp_pat
             manager.configure("0", {**settings, "require_api_key": "false"})
         saved = json.loads(path.read_text())
         assert saved["baseline"]["provider"]["model"] == "real-model-id"
+        assert saved["candidate"]["provider"]["model"] == "real-model-id"
         assert saved["judge_provider"]["model"] == "real-judge-id"
+        split = manager.configure(
+            "0",
+            {
+                **settings,
+                "candidate_model": "candidate-model-id",
+                "embedding_model": "embed-model",
+                "prefix_roles": False,
+                "require_api_key": False,
+            },
+        )
+        assert split["candidate_model"] == "candidate-model-id"
+        assert split["embedding_model"] == "embed-model"
+        assert split["embedding_prefix"] is False
+        saved = json.loads(path.read_text())
+        assert saved["candidate"]["provider"]["model"] == "candidate-model-id"
+        assert saved["baseline"]["embedding"]["prefix_roles"] is False
+        assert saved["baseline"]["embedding"]["max_completion_tokens"] is None
         assert saved["dataset"] == config["dataset"]
         assert saved["baseline"]["documents"] == config["baseline"]["documents"]
         with pytest.raises(ValueError, match="variable name"):

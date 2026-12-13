@@ -368,7 +368,7 @@ document.querySelector('#preview-form').addEventListener('submit', async event =
     const preview = await response.json();
     if (request !== previewRequest) return;
     if (!response.ok) throw new Error(preview.error ?? 'Could not preview sources.');
-    status.textContent = `Search complete for “${preview.question}”. No AI answer was generated and no evaluation was saved.`;
+    status.textContent = `BM25 word search for “${preview.question}”. Embeddings were not called. No AI answer was generated and no evaluation was saved.`;
     for (const [key, label] of [['baseline','Original version · baseline'],['candidate','Changed version · candidate']]) {
       const target = preview[key];
       const column = node('section', undefined, 'preview-column');
@@ -438,9 +438,12 @@ function fillModelSettings() {
   const profile = setup.profiles.find(profile => profile.id === runProfile.value);
   const provider = profile?.model_settings;
   document.querySelector('#model-name').value = provider?.model?.startsWith('YOUR_') ? '' : provider?.model ?? '';
+  document.querySelector('#candidate-model').value = profile?.candidate_model?.startsWith('YOUR_') ? '' : profile?.candidate_model ?? '';
   document.querySelector('#judge-name').value = profile?.judge_model?.startsWith('YOUR_') ? '' : profile?.judge_model ?? '';
   document.querySelector('#provider-url').value = provider?.base_url ?? '';
   document.querySelector('#credential-variable').value = provider?.api_key_env ?? '';
+  document.querySelector('#embedding-model').value = profile?.embedding_model ?? '';
+  document.querySelector('#embedding-prefix').checked = profile?.embedding_prefix !== false;
   document.querySelector('#local-provider').checked = provider?.require_api_key === false;
   syncLocalCredential();
   document.querySelector('#model-status').textContent = '';
@@ -451,7 +454,7 @@ document.querySelector('#model-settings').addEventListener('submit', async event
   const status = document.querySelector('#model-status');
   const local = document.querySelector('#local-provider').checked;
   try {
-    await post('/api/configure',{profile_id:runProfile.value, settings:{model:document.querySelector('#model-name').value.trim(),judge_model:document.querySelector('#judge-name').value.trim(),base_url:document.querySelector('#provider-url').value.trim(),api_key_env:document.querySelector('#credential-variable').value.trim() || 'OPENAI_API_KEY',require_api_key:!local}});
+    await post('/api/configure',{profile_id:runProfile.value, settings:{model:document.querySelector('#model-name').value.trim(),candidate_model:document.querySelector('#candidate-model').value.trim(),judge_model:document.querySelector('#judge-name').value.trim(),base_url:document.querySelector('#provider-url').value.trim(),api_key_env:document.querySelector('#credential-variable').value.trim() || 'OPENAI_API_KEY',require_api_key:!local,embedding_model:document.querySelector('#embedding-model').value.trim(),prefix_roles:document.querySelector('#embedding-prefix').checked}});
     consent.checked = false; await loadSetup(); status.textContent = local ? 'Settings saved. No model was called. Start the local server, then run the evaluation.' : 'Settings saved. No model was called. Add the credential locally, restart the dashboard, then check setup before running AI evaluation.';
   } catch (error) { status.textContent = error.message; }
 });

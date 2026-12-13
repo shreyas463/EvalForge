@@ -136,6 +136,15 @@ class JobManager:
                 model_settings=config.baseline.provider.model_dump(mode="json")
                 if isinstance(config.baseline, RAGConfig)
                 else None,
+                candidate_model=config.candidate.provider.model
+                if isinstance(config.candidate, RAGConfig)
+                else None,
+                embedding_model=config.baseline.embedding.model
+                if isinstance(config.baseline, RAGConfig) and config.baseline.embedding
+                else None,
+                embedding_prefix=config.baseline.embedding.prefix_roles
+                if isinstance(config.baseline, RAGConfig) and config.baseline.embedding
+                else True,
                 judge_model=config.judge_provider.model if config.judge_provider else None,
                 uses_model=bool(providers),
                 baseline=config.baseline.name,
@@ -184,7 +193,11 @@ class JobManager:
             raise ValueError("enter a question of 1 to 2000 characters")
         path = self.configs[profile_id]
         config = load_config(path)
-        result = {"question": question.strip(), "mode": "retrieval_only"}
+        result = {
+            "question": question.strip(),
+            "mode": "retrieval_only",
+            "retriever": "bm25-v1",
+        }
         for name in ("baseline", "candidate"):
             target = getattr(config, name)
             if not isinstance(target, (RAGConfig, RetrievalConfig)):
@@ -321,15 +334,26 @@ class JobManager:
     def configure(self, profile_id, settings):
         if profile_id not in self.configs:
             raise KeyError("unknown registered configuration")
-        allowed = {"model", "judge_model", "base_url", "api_key_env", "require_api_key"}
+        allowed = {
+            "model",
+            "candidate_model",
+            "judge_model",
+            "base_url",
+            "api_key_env",
+            "require_api_key",
+            "embedding_model",
+            "prefix_roles",
+        }
         require_api_key = settings.get("require_api_key", True)
+        prefix_roles = settings.get("prefix_roles", True)
         if (
             not {"model", "judge_model", "base_url", "api_key_env"} <= set(settings) <= allowed
             or not isinstance(require_api_key, bool)
+            or not isinstance(prefix_roles, bool)
             or any(
                 not isinstance(value, str) or len(value) > 500
                 for key, value in settings.items()
-                if key != "require_api_key"
+                if key not in {"require_api_key", "prefix_roles"}
             )
         ):
             raise ValueError("provide model names, endpoint and credential-variable name only")
@@ -340,17 +364,53 @@ class JobManager:
         if not all(isinstance(target, RAGConfig) for target in (config.baseline, config.candidate)):
             raise ValueError("model settings require an existing RAG configuration")
         snapshot = config.model_dump(mode="json")
-        for provider in [snapshot["baseline"]["provider"], snapshot["candidate"]["provider"]] + (
-            [snapshot["judge_provider"]] if snapshot["judge_provider"] else []
-        ):
+        baseline_model = settings["model"].strip()
+        candidate_model = settings.get("candidate_model", "").strip() or baseline_model
+        judge_model = settings["judge_model"].strip() or baseline_model
+        if not baseline_model:
+            raise ValueError("provide model names, endpoint and credential-variable name only")
+
+        def apply_chat(provider, model):
             provider.update(
-                model=settings["model"],
+                model=model,
                 base_url=settings["base_url"],
                 api_key_env=settings["api_key_env"],
                 require_api_key=require_api_key,
             )
+
+        apply_chat(snapshot["baseline"]["provider"], baseline_model)
+        apply_chat(snapshot["candidate"]["provider"], candidate_model)
         if snapshot["judge_provider"]:
-            snapshot["judge_provider"]["model"] = settings["judge_model"] or settings["model"]
+            apply_chat(snapshot["judge_provider"], judge_model)
+        if "embedding_model" in settings:
+            embedding_model = settings["embedding_model"].strip()
+            if embedding_model:
+                seed = snapshot["baseline"]["provider"]
+
+                def apply_embedding(block):
+                    block.update(
+                        model=embedding_model,
+                        base_url=settings["base_url"],
+                        api_key_env=settings["api_key_env"],
+                        require_api_key=require_api_key,
+                        prefix_roles=prefix_roles,
+                        timeout=block.get("timeout", seed.get("timeout", 60)),
+                        max_attempts=block.get("max_attempts", seed.get("max_attempts", 1)),
+                    )
+                    block.pop("max_completion_tokens", None)
+                    return block
+
+                for side in ("baseline", "candidate"):
+                    snapshot[side]["embedding"] = apply_embedding(
+                        snapshot[side].get("embedding") or {}
+                    )
+                snapshot["embedding_provider"] = apply_embedding(
+                    snapshot.get("embedding_provider") or {}
+                )
+            else:
+                for side in ("baseline", "candidate"):
+                    snapshot[side]["embedding"] = None
+                snapshot["embedding_provider"] = None
         updated = ExperimentConfig.model_validate(snapshot, strict=True)
         build_evaluators(updated)
         with self.lock:

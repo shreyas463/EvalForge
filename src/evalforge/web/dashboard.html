@@ -48,7 +48,7 @@
       <p id="profile-description" class="muted"></p>
       <section id="source-preview" hidden aria-labelledby="source-preview-title">
         <h3 id="source-preview-title">1. Check what the documents say</h3>
-        <p>Try a question to see which passages both versions retrieve. This searches your documents using matching words. It does not call AI, generate an answer or decide whether a version passes.</p>
+        <p>Try a question to see which passages both versions retrieve. This preview always uses BM25 word search, including when the evaluation uses hybrid retrieval. It does not call an embedding model, generate an answer, or decide whether a version passes.</p>
         <form id="preview-form">
           <label for="preview-question">Your question</label>
           <input id="preview-question" type="text" maxlength="2000" required placeholder="For example: What is the refund policy?">
@@ -62,12 +62,15 @@
         <summary>Set up the AI connection</summary>
         <p>The provider is the service that runs your AI model. Enter its model names and address here. Save these settings now; add the secret key locally when you are ready. This form never asks for a key or calls a model.</p>
         <form id="model-settings" class="settings-form">
-          <label>Answer model name<input id="model-name" maxlength="500" required placeholder="Model name from your provider"></label>
-          <label>Judge model name<input id="judge-name" maxlength="500" placeholder="Leave blank to use the answer model"></label>
+          <label>Baseline answer model<input id="model-name" maxlength="500" required placeholder="Model name from your provider"></label>
+          <label>Candidate answer model<input id="candidate-model" maxlength="500" placeholder="Leave blank to use the baseline model"></label>
+          <label>Judge model name<input id="judge-name" maxlength="500" placeholder="Leave blank to use the baseline model"></label>
           <label>Provider address<input id="provider-url" maxlength="500" type="url" required></label>
           <label>Credential variable name<input id="credential-variable" maxlength="100" pattern="[A-Za-z_][A-Za-z0-9_]*" required></label>
+          <label>Embedding model<input id="embedding-model" maxlength="500" placeholder="Leave blank to keep BM25 word search"></label>
+          <label><input id="embedding-prefix" type="checkbox" checked> Prefix embeddings with passage: and query:</label>
           <label><input id="local-provider" type="checkbox"> Local server does not need an API key</label>
-          <p>Use a variable name such as OPENAI_API_KEY, not the key itself. For Ollama or another local server, check the box and set the address to http://127.0.0.1:11434/v1. Saving changes the selected registered configuration file. It does not check that the server is running.</p>
+          <p>Use a variable name such as OPENROUTER_API_KEY or OPENAI_API_KEY, not the key itself. OpenRouter's address is https://openrouter.ai/api/v1. For Ollama or another local server, check the local-server box and set the address to http://127.0.0.1:11434/v1. Leave the embedding model blank to keep BM25. Keep the prefix box checked for xAI embeddings, and clear it for models that embed the raw text. Saving changes the selected registered configuration file. It does not check that the server is running.</p>
           <button type="submit" id="save-model">Save model settings</button>
         </form>
         <p id="model-status" role="status" aria-live="polite"></p>
