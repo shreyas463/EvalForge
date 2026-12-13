@@ -38,7 +38,9 @@ evalforge run --config examples/rag/local.json
 judge, because that judge needs JSON object mode. It does check retrieval, citation membership,
 and literal policy facts in the answer. If the server is down, the command says where it looked.
 
-For Grok, export `XAI_API_KEY` and run `examples/rag/grok.json`. It uses `grok-4.7` for answers and the judge, and embedding model `v1` for hybrid retrieval and the `meaning` paraphrase score. Citations may be `[source:CHUNK_ID]`, `(source: CHUNK_ID)`, or `source: refunds.md` when that file was retrieved. One rewrite is requested when an answer has passages but no citation marker. Passage embeddings are cached under `.evalforge/indexes`. The dashboard source preview does not call that API.
+For Grok, export `XAI_API_KEY` and run `examples/rag/grok.json`. It uses `grok-4.7` for answers and the judge, and embedding model `v1` for hybrid retrieval and the `meaning` paraphrase score. Those embeddings are prefixed `passage:` and `query:`. Set `prefix_roles` to false for a model that embeds the raw text; the index filename includes that choice. Citations may be `[source:CHUNK_ID]`, `(source: CHUNK_ID)`, or `source: refunds.md` when that file was retrieved. One rewrite is requested when an answer has passages but no citation marker. Passage embeddings are cached under `.evalforge/indexes`. The dashboard source preview is BM25 and does not call that API.
+
+For OpenRouter, export `OPENROUTER_API_KEY` and run `examples/rag/openrouter.json`. It uses `openai/gpt-4.1-mini` at `https://openrouter.ai/api/v1` for answers and the JSON judge. Retrieval stays BM25, so those requests are chat calls. `usage.cost` counts toward a $1 `max_observed_cost` for the whole run. The config stores no key. Keep the key in the environment or a gitignored `.env`. The dashboard can save a different candidate model on that registered file. One live run on December 12, 2026 exited 1 after 13 requests and about $0.003: recall and the refund phrase fell from 1 to 0.667, while citations and faithfulness stayed at 1.
 
 For a hosted provider, configure `OPENAI_API_KEY` locally (never commit a key), then:
 
@@ -63,13 +65,15 @@ evalforge run --config examples/rag/live.json
 The baseline retrieves from all three documents; the candidate is missing `refunds.md`.
 Both generate actual model answers. The expected retrieval regression blocks the candidate:
 exit 1 means quality failure, 3 means execution/evidence failure, 2 invalid configuration.
-Six answers and six judge verdicts are normally requested, bounded by 30 total HTTP attempts,
-400 output tokens per call and a cooperative 180-second budget. No hard dollar cap is claimed.
+Six answers and six judge verdicts are normally requested, bounded by 48 total HTTP attempts,
+400 output tokens per call and a cooperative 180-second budget. `openrouter.json` uses the same
+request shape with a 300-second deadline and a $1 observed-cost cap. That cap is not a provider
+billing guarantee.
 
 `report.txt` and all JSON evidence are saved under the repository's `.evalforge/` directory.
 Failed cases show old/new answers and retrieved passages. Generation can vary: a model may
 correctly abstain when the source is missing, but retrieval recall still falls. The demo does not
-claim a guaranteed generated hallucination. No live model behavior has been validated yet.
+claim a guaranteed generated hallucination. The OpenRouter run above is the one live result recorded for this sample. Other hosted configs have not had a live paid run.
 
 ## Metrics and limitations
 
@@ -78,8 +82,11 @@ claim a guaranteed generated hallucination. No live model behavior has been vali
 - `retrieval_precision`: unique relevant documents in the first K passages / K. Repeated-document
   passages and unfilled slots do not create extra hits. Labels must be exhaustive for meaningful
   precision. These are document-level metrics, not chunk-level relevance judgments.
-- `citation_validity`: fraction of unique parsed `[source:...]` citations pointing to retrieved
-  chunks; no citations fails by default. This checks membership, not semantic support.
+- `citation_validity`: fraction of unique parsed source markers pointing to retrieved
+  chunks or documents; no citations fails by default. This checks membership, not semantic support.
+  The text report labels this evidence under the gate.
+- `semantic_match`: cosine similarity between the answer and `reference_answer`. It can pass a
+  paraphrase while the source document is missing. Recall remains the retrieval gate.
 - `faithfulness`: rubric-based model judgment using retrieved context, without reference answers.
   A grounded abstention can pass faithfulness while retrieval fails. The score is not calibrated.
 

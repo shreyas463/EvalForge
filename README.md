@@ -4,7 +4,7 @@
 
 EvalForge runs paired baseline and candidate targets against a versioned JSONL dataset, preserves case-level evidence, scores outputs, and blocks configured regressions. Category and critical-case gates catch failures that an overall average can hide.
 
-**Status: core engine, RAG slice and local dashboard implemented (0.6.0).** This release includes the local CLI, approved baselines, bounded execution and retries, provider-backed model/judge interfaces, versioned PostgreSQL persistence, and a support-application regression demo. The RAG slice adds Markdown/BM25 retrieval, provider-generated cited answers, document retrieval metrics and a context-only faithfulness judge. A local dashboard displays saved experiments and launches explicitly registered evaluations with background job status. Its source preview lets you inspect both RAG document collections without a model connection. Release 0.5 adds an attributed public SQuAD retrieval benchmark, setup generation, job history/cancellation, browser model settings and local reference approval/reuse. Release 0.6 adds deterministic tool-trajectory checks, recorded-result replay and independent human-review exports/reports. Hosted API/workers, embeddings, live trace collection and actual human calibration remain planned.
+**Status: core engine, RAG slice and local dashboard implemented (0.6.0).** This release includes the local CLI, approved baselines, bounded execution and retries, provider-backed model/judge interfaces, versioned PostgreSQL persistence, and a support-application regression demo. The RAG slice adds Markdown/BM25 retrieval, optional hybrid embeddings, paraphrase scoring, provider-generated cited answers, document retrieval metrics and a context-only faithfulness judge. A local dashboard displays saved experiments and launches explicitly registered evaluations with background job status. Its source preview lets you inspect both RAG document collections with BM25 and without a model connection. Release 0.5 adds an attributed public SQuAD retrieval benchmark, setup generation, job history/cancellation, browser model settings and local reference approval/reuse. Release 0.6 adds deterministic tool-trajectory checks, recorded-result replay and independent human-review exports/reports. Hosted API/workers, live trace collection and actual human calibration remain planned.
 
 ## Quick start
 
@@ -108,7 +108,17 @@ evalforge run --config examples/rag/local.json
 
 `--local` uses `http://127.0.0.1:11434/v1` and `llama3.2`. Pass `--base-url` and `--model` for another local server. `examples/rag/local.json` scores retrieval, citations, and whether each answer contains the labeled policy fact.
 
-Grok uses the same chat client. `examples/rag/grok.json` calls `grok-4.7` and embedding model `v1` at `https://api.x.ai/v1` with `XAI_API_KEY`. Retrieval fuses word search with embedding similarity, a missing `[source:...]` marker gets one rewrite, and `meaning` scores a paraphrase of the reference answer. A finished reply with `finish_reason` `end_turn` counts as a complete answer. Passage vectors are cached under `.evalforge/indexes` next to the config. Source preview stays word search and does not call the embedding API.
+Grok uses the same chat client. `examples/rag/grok.json` calls `grok-4.7` and embedding model `v1` at `https://api.x.ai/v1` with `XAI_API_KEY`. Retrieval fuses word search with embedding similarity, a missing `[source:...]` marker gets one rewrite, and `meaning` scores a paraphrase of the reference answer. A finished reply with `finish_reason` `end_turn` counts as a complete answer. Passage vectors are cached under `.evalforge/indexes` next to the config. The cache key includes the model, corpus and whether texts were prefixed. Source preview stays BM25 and does not call the embedding API.
+
+OpenRouter uses that same chat client. Export `OPENROUTER_API_KEY`, then:
+
+```bash
+evalforge run --config examples/rag/openrouter.json
+```
+
+`examples/rag/openrouter.json` calls `openai/gpt-4.1-mini` at `https://openrouter.ai/api/v1` for both answers and the judge. Retrieval stays BM25. A reported `usage.cost` counts toward `max_observed_cost` of $1 for the run; if a response omits it, the configured token prices are the estimate. Put the key in the environment or a gitignored `.env`. The config file does not contain a secret. Change the model slug in the config, or set a different candidate model in the dashboard, when you want another OpenRouter model.
+
+One live run of that config on December 12, 2026 completed in about 13 seconds, made 13 provider requests, and recorded about $0.003 of provider cost. The gate exited 1. Recall and the required refund phrase fell from 1 to 0.667 because the candidate corpus has no refund document and the answer did not contain "within 14 days". Citations and the faithfulness judge stayed at 1. That is one run of this three-question set, not a general model ranking. The support live demo and `examples/chat-judge.json` have not had a live paid run.
 
 For a hosted provider, edit model IDs in `examples/rag/live.json`, set the credential variable, then:
 
@@ -224,7 +234,12 @@ Evaluator options:
 | `regex` | Required `pattern`; `fullmatch` defaults true |
 | `json_schema` | `options.schema` or the case's `expected_schema`; strict JSON parsing |
 | `numeric` | Required numeric `expected`; absolute `tolerance` defaults 0 |
-| `judge` | Required `rubric`; `threshold` defaults 0.5; top-level `judge_provider` required |
+| `judge` | Required `rubric`; `threshold` defaults 0.5; top-level `judge_provider` required. Uncalibrated model judgment |
+| `retrieval_recall` | Labeled document recall at `options.k` using `metadata.relevant_document_ids` |
+| `retrieval_precision` | Labeled document precision at `options.k`; `threshold` defaults for pass/fail |
+| `citation_validity` | Citation membership in retrieved chunks or documents, not claim support |
+| `semantic_match` | Cosine similarity to `reference_answer`; requires `embedding_provider`; `threshold` defaults 0.5 |
+| `faithfulness` | Judge of the answer against retrieved passages only; requires `judge_provider` |
 
 The substring checks verify text presence, not factual truth or semantics. Evaluators without required case evidence emit `SKIPPED`. Judge scores are model judgments, and self-reported confidence is not calibrated. JSON Schema supports local references; external references are not fetched.
 
@@ -263,9 +278,9 @@ In `examples/chat-judge.json`, replace `YOUR_CHAT_MODEL` and `YOUR_JUDGE_MODEL` 
 evalforge run --config examples/chat-judge.json
 ```
 
-Chat targets can use `system_prompt_file` (relative to the config file) instead of inline `system_prompt`; the prompt contents and SHA-256 hash are saved with the run. The adapter uses `/chat/completions`, temperature, text responses, and JSON object mode for judges, following the [Chat Completions API contract](https://developers.openai.com/api/reference/resources/chat). Models/endpoints must support those options. There are no native Anthropic/Gemini, Responses API, streaming, tool-call, or multimodal adapters in this release. Provider and judge behavior is tested with controlled HTTP/structured fixtures; **live paid API calls have not been validated**. The chat example is a starting configuration, not a promised passing benchmark.
+Chat targets can use `system_prompt_file` (relative to the config file) instead of inline `system_prompt`; the prompt contents and SHA-256 hash are saved with the run. The adapter uses `/chat/completions`, temperature, text responses, and JSON object mode for judges, following the [Chat Completions API contract](https://developers.openai.com/api/reference/resources/chat). Models/endpoints must support those options. There are no native Anthropic/Gemini, Responses API, streaming, tool-call, or multimodal adapters in this release. Provider and judge behavior is tested with controlled HTTP/structured fixtures. The OpenRouter RAG config above has one recorded live run. The chat example is a starting configuration, not a promised passing benchmark.
 
-Token counts come from provider usage. Cost remains unknown unless both `input_cost_per_million` and `output_cost_per_million` are supplied and usage is returned. Prices are user-configured estimates; no pricing is hardcoded. Judge usage/cost is recorded separately from target cost. Keys are read from the environment and are not stored in run configuration. HTTP errors exclude response bodies and credential values.
+Token counts come from provider usage. A finite `usage.cost` is the recorded dollar amount. Otherwise cost remains unknown unless both `input_cost_per_million` and `output_cost_per_million` are supplied and token counts are returned. Prices are user-configured estimates; no pricing catalog is hardcoded. Embedding calls join the same observed-cost total when they return a cost, or when a dollar cap is set and the cost cannot be known. Judge usage/cost is recorded separately from target cost. Keys are read from the environment and are not stored in run configuration. HTTP errors exclude response bodies and credential values.
 
 ## Save to PostgreSQL
 
@@ -298,7 +313,7 @@ Add an experiment-wide budget (shared by baseline, candidate, judges, and retrie
 
 All limits are optional; concurrency defaults to 1. Request reservations are thread-safe and count every built-in provider HTTP attempt, including failures and retries. Budget exhaustion preserves full case coverage with explicit errors and exits 3. Saved execution evidence records cumulative request/retry counts, elapsed time, configured limits, and observed provider cost across the invocation.
 
-`max_observed_cost` is a **post-response estimate threshold, not a hard billing cap**. It requires configured prices; missing/unknown usage blocks further cost-limited work. In-flight calls can overshoot it, and providers may bill failed/timed-out requests whose usage is unknown. Only the built-in ChatProvider participates automatically; custom providers must use the budget interface. Use provider-side spending controls for a hard billing cap.
+`max_observed_cost` is a **post-response estimate threshold, not a hard billing cap**. A finite `usage.cost` satisfies it. Otherwise it uses configured input and output prices. Missing or unknown usage blocks further cost-limited work. In-flight calls can overshoot it, and providers may bill failed or timed-out requests whose usage is unknown. The built-in chat and embedding clients participate automatically; custom providers must use the budget interface. Use provider-side spending controls for a hard billing cap.
 
 Provider configuration accepts `max_attempts` (1–10, default 1), `retry_base_seconds` (default 0.5), `retry_max_seconds` (default 10), and optional `max_completion_tokens`. Transient 408/429/500/502/503/504 and transport/timeouts can retry. Authentication, malformed output, and quota/billing errors do not retry. Valid `Retry-After` delays are honored; delays above the configured maximum or available deadline stop retries. Otherwise backoff uses exponential jitter. `timeout` bounds the completion/retry scheduling window and limits each HTTP phase to the remaining window; overdue responses are rejected. Time limits remain cooperative rather than process-level cancellation. See the [official retry guidance](https://developers.openai.com/api/docs/guides/rate-limits).
 
@@ -359,7 +374,7 @@ Concurrency defaults to 1 and is configurable up to 32 cases; result order stays
 
 ## Roadmap
 
-[`TECHNICAL_DESIGN.md`](TECHNICAL_DESIGN.md) retains the complete long-term architecture and starts with an implementation ledger. Next stages can add hosted API/workers, semantic retrieval, advanced agent reasoning evaluation, a hosted dashboard, actual human calibration, and live production feedback. Local deterministic tool evaluation, recorded-file replay and review/report tooling are implemented; live provider validation is pending.
+[`TECHNICAL_DESIGN.md`](TECHNICAL_DESIGN.md) retains the complete long-term architecture and starts with an implementation ledger. Hybrid retrieval and paraphrase scoring are implemented. Next stages can add hosted API/workers, advanced agent reasoning evaluation, a hosted dashboard, actual human calibration, and live production feedback. Local deterministic tool evaluation, recorded-file replay and review/report tooling are implemented; live provider validation is pending. The text report names the evidence kind under each gate.
 
 ## License
 

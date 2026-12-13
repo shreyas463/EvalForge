@@ -36,8 +36,8 @@ The GitHub Actions workflow runs the offline approved-baseline application demo 
 chunks, content-derived chunk IDs, and in-memory BM25 search (positive log(1+RSJ odds),
 k1=1.5, b=0.75, unique query tokens, deterministic ties). Corpus SHA-256 includes document
 paths/content and chunk configuration. Optional `chunk_overlap` repeats words across
-adjacent windows; overlap 0 keeps the original corpus fingerprint. No embeddings, vector
-database or reranker exists yet. `require_api_key: false` lets a local OpenAI-compatible
+adjacent windows; overlap 0 keeps the original corpus fingerprint. There is no vector
+database or reranker. `require_api_key: false` lets a local OpenAI-compatible
 server generate answers without a credential. `examples/rag/local.json` targets
 `http://127.0.0.1:11434/v1` with `llama3.2` and scores literal `expected_facts` alongside
 retrieval. The hosted `live.json` path still requires a credential and a JSON-mode judge.
@@ -47,7 +47,14 @@ scores cosine similarity between the answer and `reference_answer`. Citation che
 `[source:ID]`, `(source: ID)`, and `source: ID`, including a retrieved document id. A single
 citation rewrite runs when passages were retrieved and the answer has no marker. Chat
 completions with `finish_reason` `end_turn` are complete answers. `examples/rag/grok.json`
-points both calls at `https://api.x.ai/v1`.
+points both calls at `https://api.x.ai/v1`. `prefix_roles` defaults true and sends
+`passage:` / `query:` text; set it false for embedding models that expect the raw string.
+The index cache key includes that choice. `examples/rag/openrouter.json` calls
+`openai/gpt-4.1-mini` at `https://openrouter.ai/api/v1` with BM25 only and a $1 observed-cost
+cap. Provider `usage.cost` is the recorded spend when it is a finite number; configured token
+prices are the fallback. Embedding calls update that shared total. Reports label each gate
+with the kind of evidence it measures. The dashboard edits baseline and candidate models
+separately, and source preview is explicitly BM25.
 The `rag` target reads only `case.input`, retrieves passages, and calls the configured chat
 provider with source IDs. It has no offline answer fallback. Typed optional `TargetResult.retrieval`
 captures query, corpus hash, retriever, requested K, ranked passage text/scores and parsed
@@ -64,7 +71,7 @@ uncalibrated model judgments. Reports preserve retrieved evidence for failed cas
 `examples/rag` contains independent policy documents and three labeled cases, a complete
 baseline corpus and a candidate missing the refund policy. The retrieval-only command makes
 no model calls; the answer/evaluation modes require a provider. Controlled HTTP tests verify
-label isolation and a missing-document regression. No live paid AI validation is claimed.
+label isolation and a missing-document regression. One OpenRouter run of `examples/rag/openrouter.json` on December 12, 2026 exited 1: recall and the required refund phrase fell from 1 to 0.667, citations and faithfulness stayed at 1, and the shared budget recorded about $0.003 across 13 requests. Other hosted configs have not had a live paid run.
 
 ## Local results dashboard (0.3.0)
 
