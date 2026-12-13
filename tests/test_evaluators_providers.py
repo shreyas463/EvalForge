@@ -206,6 +206,70 @@ def test_embeddings_parse_float_vectors(monkeypatch):
     assert vectors == [[1.0, 0.0, 0.5]]
 
 
+def test_reported_cost_counts_without_local_prices(monkeypatch):
+    from evalforge.budgets import CURRENT_BUDGET, BudgetExceeded, RunBudget
+    from evalforge.models import ExecutionLimits
+
+    monkeypatch.setenv("TEST_KEY", "secret")
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 10, "cost": 0.25},
+            },
+        )
+
+    budget = RunBudget(ExecutionLimits(max_observed_cost=0.2))
+    token = CURRENT_BUDGET.set(budget)
+    try:
+        provider = ChatProvider(
+            model="openai/gpt-4.1-mini",
+            api_key_env="TEST_KEY",
+            transport=httpx.MockTransport(handler),
+        )
+        assert provider.complete([]).cost == 0.25
+        with pytest.raises(BudgetExceeded, match="cost budget"):
+            provider.complete([])
+    finally:
+        CURRENT_BUDGET.reset(token)
+
+
+def test_embeddings_can_omit_role_prefixes_and_record_cost(monkeypatch):
+    from evalforge.budgets import CURRENT_BUDGET, BudgetExceeded, RunBudget
+    from evalforge.models import ExecutionLimits
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "secret")
+
+    def handler(request):
+        body = json.loads(request.content)
+        assert body["input"] == ["refund policy"]
+        return httpx.Response(
+            200,
+            json={
+                "data": [{"index": 0, "embedding": [1, 0]}],
+                "usage": {"prompt_tokens": 4, "total_tokens": 4, "cost": 0.05},
+            },
+        )
+
+    budget = RunBudget(ExecutionLimits(max_observed_cost=0.01))
+    token = CURRENT_BUDGET.set(budget)
+    try:
+        provider = EmbeddingProvider(
+            model="openai/text-embedding-3-small",
+            api_key_env="OPENROUTER_API_KEY",
+            prefix_roles=False,
+            transport=httpx.MockTransport(handler),
+        )
+        assert provider.embed(["refund policy"]) == [[1.0, 0.0]]
+        assert budget.observed_cost == 0.05
+        with pytest.raises(BudgetExceeded, match="cost budget"):
+            provider.embed(["refund policy"])
+    finally:
+        CURRENT_BUDGET.reset(token)
+
+
 def test_local_provider_omits_authorization_unless_a_key_is_set(monkeypatch):
     monkeypatch.delenv("TEST_KEY", raising=False)
     seen = []

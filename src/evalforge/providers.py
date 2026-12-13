@@ -11,7 +11,7 @@ from typing import Protocol
 import httpx
 from pydantic import Field
 
-from evalforge.budgets import CURRENT_BUDGET, BudgetExceeded
+from evalforge.budgets import CURRENT_BUDGET
 from evalforge.models import Model, NonNegative
 
 
@@ -53,6 +53,34 @@ def retry_after_seconds(value):
     return max(0.0, seconds) if math.isfinite(seconds) and seconds >= 0 else None
 
 
+def _token_count(value):
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value >= 0
+    )
+
+
+def usage_cost(usage, input_price, output_price):
+    """Prefer provider-reported dollars, then a price estimate from token counts."""
+    if not isinstance(usage, dict):
+        return None
+    reported = usage.get("cost")
+    if _token_count(reported):
+        return float(reported)
+    if input_price is None or output_price is None:
+        return None
+    inputs, outputs = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    if inputs is None and _token_count(usage.get("total_tokens")):
+        inputs, outputs = usage.get("total_tokens"), 0
+    elif outputs is None:
+        outputs = 0
+    if not _token_count(inputs) or not _token_count(outputs):
+        return None
+    return (inputs * input_price + outputs * output_price) / 1_000_000
+
+
 class ChatProvider:
     def __init__(
         self,
@@ -91,12 +119,6 @@ class ChatProvider:
         if not key and self.require_api_key:
             raise ProviderError(f"missing credential environment variable: {self.api_key_env}")
         budget = CURRENT_BUDGET.get()
-        if (
-            budget
-            and budget.limits.max_observed_cost is not None
-            and (self.input_price is None or self.output_price is None)
-        ):
-            raise BudgetExceeded("cost-limited provider requires configured input/output prices")
         payload = {"model": self.model, "messages": messages, "temperature": self.temperature}
         if json_output:
             payload["response_format"] = {"type": "json_object"}
@@ -185,14 +207,7 @@ class ChatProvider:
             data = response.json()
             usage = data.get("usage") or {}
             inputs, outputs = usage.get("prompt_tokens"), usage.get("completion_tokens")
-            cost = None
-            if (
-                inputs is not None
-                and outputs is not None
-                and self.input_price is not None
-                and self.output_price is not None
-            ):
-                cost = (inputs * self.input_price + outputs * self.output_price) / 1_000_000
+            cost = usage_cost(usage, self.input_price, self.output_price)
             # Account for usage even if the generated answer is truncated or unusable.
             usage_result = Completion(
                 text="", input_tokens=inputs, output_tokens=outputs, cost=cost
@@ -220,7 +235,11 @@ class ChatProvider:
 
 
 class EmbeddingProvider:
-    """OpenAI-compatible /embeddings client. Passage and query texts are prefixed."""
+    """OpenAI-compatible /embeddings client.
+
+    prefix_roles sends ``passage:`` and ``query:`` text, which xAI embeddings expect.
+    Set it false for models that embed the raw string.
+    """
 
     def __init__(
         self,
@@ -229,6 +248,9 @@ class EmbeddingProvider:
         base_url: str = "https://api.x.ai/v1",
         api_key_env: str = "XAI_API_KEY",
         require_api_key: bool = True,
+        prefix_roles: bool = True,
+        input_cost_per_million: float | None = None,
+        output_cost_per_million: float | None = None,
         timeout: float = 60,
         max_attempts: int = 1,
         retry_base_seconds: float = 0.5,
@@ -239,8 +261,13 @@ class EmbeddingProvider:
             raise ValueError("timeout must be positive and finite")
         if not 1 <= max_attempts <= 10 or retry_base_seconds < 0 or retry_max_seconds < 0:
             raise ValueError("invalid retry limits")
+        if not isinstance(prefix_roles, bool):
+            raise ValueError("prefix_roles must be a boolean")
         self.model, self.base_url, self.api_key_env = model, base_url.rstrip("/"), api_key_env
-        self.require_api_key, self.timeout = require_api_key, timeout
+        self.require_api_key = require_api_key
+        self.prefix_roles = prefix_roles
+        self.timeout = timeout
+        self.input_price, self.output_price = input_cost_per_million, output_cost_per_million
         self.max_attempts, self.retry_base, self.retry_max = (
             max_attempts,
             retry_base_seconds,
@@ -260,7 +287,7 @@ class EmbeddingProvider:
             raise ProviderError(f"missing credential environment variable: {self.api_key_env}")
         payload = {
             "model": self.model,
-            "input": [f"{role}: {text}" for text in texts],
+            "input": [f"{role}: {text}" if self.prefix_roles else text for text in texts],
             "encoding_format": "float",
         }
         budget = CURRENT_BUDGET.get()
@@ -291,11 +318,25 @@ class EmbeddingProvider:
                 error = f"embedding HTTP {exc.response.status_code}"
             except httpx.TimeoutException:
                 retryable, error = True, "embedding request timed out"
+                if budget:
+                    budget.observe_cost(None)
             except httpx.HTTPError:
                 retryable, error = True, "embedding transport failed"
+                if budget:
+                    budget.observe_cost(None)
             else:
-                # Request count is reserved above. Embedding prices are not estimated here.
-                return _parse_embeddings(response, len(texts))
+                try:
+                    vectors, cost = _parse_embeddings(
+                        response, len(texts), self.input_price, self.output_price
+                    )
+                except ProviderError:
+                    if budget:
+                        budget.observe_cost(None)
+                    raise
+                # Unknown embedding cost blocks a dollar cap. An uncapped run keeps going.
+                if budget and (cost is not None or budget.limits.max_observed_cost is not None):
+                    budget.observe_cost(cost)
+                return vectors
             if not retryable or attempt == self.max_attempts:
                 raise ProviderError(error) from None
             delay = random.uniform(0, min(self.retry_max, self.retry_base * 2 ** (attempt - 1)))
@@ -305,9 +346,10 @@ class EmbeddingProvider:
         raise ProviderError(error or "embedding failed")
 
 
-def _parse_embeddings(response, count):
+def _parse_embeddings(response, count, input_price, output_price):
     try:
-        rows = response.json()["data"]
+        body = response.json()
+        rows = body["data"]
         ordered = sorted(rows, key=lambda row: row["index"])
         vectors = [row["embedding"] for row in ordered]
         if len(vectors) != count or len({len(vector) for vector in vectors}) != 1:
@@ -320,6 +362,9 @@ def _parse_embeddings(response, count):
             for value in vector
         ):
             raise ValueError("value")
-        return [[float(value) for value in vector] for vector in vectors]
+        return (
+            [[float(value) for value in vector] for vector in vectors],
+            usage_cost(body.get("usage") or {}, input_price, output_price),
+        )
     except (ValueError, TypeError, KeyError, IndexError, AttributeError):
         raise ProviderError("embedding response was invalid") from None

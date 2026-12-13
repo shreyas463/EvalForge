@@ -180,8 +180,9 @@ class HybridRetriever:
     def _passage_vectors(self) -> list[list[float]]:
         path = None
         if self.cache_dir:
+            prefix = "roles" if getattr(self.embedder, "prefix_roles", True) else "raw"
             digest = hashlib.sha256(
-                f"{self.embedder.model}\n{self.corpus_hash}".encode()
+                f"{self.embedder.model}\n{self.corpus_hash}\n{prefix}".encode()
             ).hexdigest()
             path = self.cache_dir / f"{digest}.json"
             if self.cache_dir.is_symlink() or path.is_symlink() or path.parent.is_symlink():
@@ -191,7 +192,11 @@ class HybridRetriever:
                     saved = json.loads(path.read_text(encoding="utf-8"))
                     ids = [chunk["chunk_id"] for chunk in self.chunks]
                     vectors = saved["vectors"]
-                    same = saved.get("chunk_ids") == ids and len(vectors) == len(ids)
+                    same = (
+                        saved.get("prefix", prefix) == prefix
+                        and saved.get("chunk_ids") == ids
+                        and len(vectors) == len(ids)
+                    )
                     if same and all(_vector(vector) for vector in vectors):
                         return vectors
                 except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
@@ -206,6 +211,7 @@ class HybridRetriever:
                 {
                     "model": self.embedder.model,
                     "corpus_hash": self.corpus_hash,
+                    "prefix": prefix,
                     "chunk_ids": [chunk["chunk_id"] for chunk in self.chunks],
                     "vectors": vectors,
                 },

@@ -40,6 +40,8 @@ class ProviderConfig(Model):
     input_cost_per_million: NonNegative | None = None
     output_cost_per_million: NonNegative | None = None
     require_api_key: bool = True
+    # True sends "passage:" / "query:" to embedding models. Chat calls ignore it.
+    prefix_roles: bool = True
 
     @model_validator(mode="after")
     def valid_endpoint(self):
@@ -207,7 +209,7 @@ def build_target(config: TargetConfig, *, base_dir: Path | None = None):
         snapshot["system_prompt"] = config.system_prompt
         return RAGTarget(
             retriever,
-            ChatProvider(**config.provider.model_dump()),
+            ChatProvider(**_chat_kwargs(config.provider)),
             top_k=config.top_k,
             system_prompt=config.system_prompt,
             repair_citations=config.repair_citations,
@@ -219,7 +221,7 @@ def build_target(config: TargetConfig, *, base_dir: Path | None = None):
             prompt = path.read_text(encoding="utf-8")
             snapshot["system_prompt"] = prompt
             snapshot["system_prompt_sha256"] = hashlib.sha256(prompt.encode()).hexdigest()
-        return LLMTarget(ChatProvider(**config.provider.model_dump()), prompt), snapshot
+        return LLMTarget(ChatProvider(**_chat_kwargs(config.provider)), prompt), snapshot
     module_name, separator, attribute = config.callable.partition(":")
     if not separator or not attribute:
         raise ValueError("local callable must be module:function")
@@ -239,7 +241,7 @@ def build_evaluators(config: ExperimentConfig):
         spec = original.model_copy(deep=True)
         if spec.kind in {"judge", "faithfulness"}:
             spec.provider_config = config.judge_provider.model_dump(mode="json")
-            evaluators.append(LLMJudge(spec, ChatProvider(**config.judge_provider.model_dump())))
+            evaluators.append(LLMJudge(spec, ChatProvider(**_chat_kwargs(config.judge_provider))))
         elif spec.kind in AGENT_KINDS:
             evaluators.append(AgentEvaluator(spec))
         elif spec.kind in {"retrieval_recall", "retrieval_precision", "citation_validity"}:
@@ -256,12 +258,19 @@ def build_evaluators(config: ExperimentConfig):
     return evaluators
 
 
+def _chat_kwargs(config: ProviderConfig) -> dict:
+    return config.model_dump(exclude={"prefix_roles"})
+
+
 def _embedding_kwargs(config: ProviderConfig) -> dict:
     return {
         "model": config.model,
         "base_url": config.base_url,
         "api_key_env": config.api_key_env,
         "require_api_key": config.require_api_key,
+        "prefix_roles": config.prefix_roles,
+        "input_cost_per_million": config.input_cost_per_million,
+        "output_cost_per_million": config.output_cost_per_million,
         "timeout": config.timeout,
         "max_attempts": config.max_attempts,
         "retry_base_seconds": config.retry_base_seconds,

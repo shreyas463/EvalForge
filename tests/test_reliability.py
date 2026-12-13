@@ -341,12 +341,14 @@ def test_truncated_output_accounts_known_usage():
         CURRENT_BUDGET.reset(token)
 
 
-def test_cost_budget_requires_prices_before_any_request():
+def test_unpriced_usage_blocks_the_next_cost_limited_call():
     budget = RunBudget(ExecutionLimits(max_observed_cost=1))
     token = CURRENT_BUDGET.set(budget)
     try:
-        with pytest.raises(BudgetExceeded, match="prices"):
+        provider(lambda r: successful_response()).complete([])
+        assert budget.requests == 1 and budget.unknown_cost
+        with pytest.raises(BudgetExceeded, match="unknown"):
             provider(lambda r: successful_response()).complete([])
-        assert budget.requests == 0
+        assert budget.requests == 1
     finally:
         CURRENT_BUDGET.reset(token)

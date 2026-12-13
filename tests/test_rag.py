@@ -476,6 +476,47 @@ def test_grok_config_is_hybrid_and_blocks_without_a_key(tmp_path, monkeypatch):
         manager.close()
 
 
+def test_openrouter_config_is_bm25_and_blocks_without_a_key(tmp_path, monkeypatch):
+    from evalforge.jobs import JobManager
+
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    examples = Path(__file__).resolve().parents[1] / "examples/rag"
+    config = load_config(examples / "openrouter.json")
+    assert config.baseline.provider.base_url == "https://openrouter.ai/api/v1"
+    assert config.baseline.provider.model == "openai/gpt-4.1-mini"
+    assert config.candidate.provider.model == "openai/gpt-4.1-mini"
+    assert config.baseline.embedding is None
+    assert config.embedding_provider is None
+    assert config.execution.max_observed_cost == 1
+    _, snapshot = build_target(config.baseline, base_dir=examples)
+    assert snapshot["retriever"] == "bm25-v1"
+    manager = JobManager(tmp_path, [examples / "openrouter.json"])
+    try:
+        profile = manager.profiles()[0]
+        assert not profile["ready"]
+        assert profile["candidate_model"] == "openai/gpt-4.1-mini"
+        assert profile["embedding_model"] is None
+        assert any("OPENROUTER_API_KEY" in issue for issue in profile["issues"])
+    finally:
+        manager.close()
+
+
+def test_hybrid_cache_key_includes_the_embedding_prefix(corpus, tmp_path):
+    class Vectors:
+        model = "v1"
+        prefix_roles = True
+
+        def embed(self, texts, *, role="passage"):
+            return [[1.0, 0.0, 1.0] for _ in texts]
+
+    first = HybridRetriever(BM25Retriever(corpus), Vectors(), cache_dir=tmp_path)
+    first.retrieve("refund", top_k=1)
+    Vectors.prefix_roles = False
+    second = HybridRetriever(BM25Retriever(corpus), Vectors(), cache_dir=tmp_path)
+    second.retrieve("refund", top_k=1)
+    assert len(list(tmp_path.glob("*.json"))) == 2
+
+
 def test_local_rag_config_builds_without_a_credential(monkeypatch):
     from evalforge.config import RAGConfig
 
