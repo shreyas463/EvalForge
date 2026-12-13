@@ -10,7 +10,7 @@ from evalforge.config import build_evaluators, build_target, load_config
 from evalforge.evaluators import LLMJudge, RAGEvaluator
 from evalforge.models import EvalCase, EvaluatorSpec, RetrievalTrace, RetrievedPassage, TargetResult
 from evalforge.providers import ChatProvider, Completion
-from evalforge.rag import BM25Retriever, HybridRetriever, RAGTarget, citations
+from evalforge.rag import SYSTEM_PROMPT, BM25Retriever, HybridRetriever, RAGTarget, citations
 
 
 @pytest.fixture
@@ -388,6 +388,28 @@ def test_citation_repair_runs_only_when_the_answer_has_no_marker(corpus):
     )
     assert len(calls) == 1
     assert cited.retrieval.citations == []
+
+
+def test_citation_repair_skips_an_abstention(corpus):
+    calls = []
+    abstention = (
+        "The provided passages do not contain information about the refund policy "
+        "or the eligibility window for refunds. Therefore, I do not know the refund "
+        "policy and eligibility window from these documents."
+    )
+
+    class Once:
+        def complete(self, messages, *, json_output=False):
+            calls.append(messages[0]["content"])
+            return Completion(text=abstention)
+
+    result = RAGTarget(BM25Retriever(corpus), Once(), top_k=3).execute(
+        EvalCase(id="refund_window", input="What is the refund policy and eligibility window?")
+    )
+    assert calls == [SYSTEM_PROMPT]
+    assert result.output == abstention
+    assert result.retrieval.citations == []
+    assert result.metadata["provider_attempts"] == 1
 
 
 def test_hybrid_search_finds_a_paraphrase_and_reuses_the_index(corpus, tmp_path):

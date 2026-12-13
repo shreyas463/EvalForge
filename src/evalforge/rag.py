@@ -261,6 +261,25 @@ Use exactly [source:CHUNK_ID]. Cite only ids from the supplied list.
 If the answer correctly says the passages are insufficient, keep that and add no citation.
 Do not add facts that are not already in the answer or the passages."""
 
+# The system prompt tells the model to refuse when the passages are not enough.
+# A second call only attaches source markers, which a membership check then treats as valid.
+_INSUFFICIENT_ANSWER = (
+    "do not know",
+    "don't know",
+    "do not contain information",
+    "does not contain information",
+    "don't contain information",
+    "not enough information",
+    "insufficient information",
+    "insufficient evidence",
+    "passages are insufficient",
+)
+
+
+def _insufficient(answer: str) -> bool:
+    folded = answer.casefold()
+    return any(phrase in folded for phrase in _INSUFFICIENT_ANSWER)
+
 
 class RAGTarget:
     def __init__(
@@ -309,7 +328,12 @@ class RAGTarget:
             completion.cost,
         )
         attempts = completion.attempts
-        if self.repair_citations and trace.passages and not citations(text):
+        if (
+            self.repair_citations
+            and trace.passages
+            and not citations(text)
+            and not _insufficient(text)
+        ):
             try:
                 repaired = self.provider.complete(
                     [
