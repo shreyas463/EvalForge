@@ -1,18 +1,22 @@
 """Synchronous chat provider with bounded retries, request caps, and sanitized failures."""
 
+import hashlib
+import json
 import math
 import os
 import random
 import time
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 from typing import Protocol
 
 import httpx
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from evalforge.budgets import CURRENT_BUDGET
 from evalforge.models import Model, NonNegative
+from evalforge.storage import write_json
 
 
 class Completion(Model):
@@ -97,6 +101,7 @@ class ChatProvider:
         retry_max_seconds: float = 10,
         max_completion_tokens: int | None = None,
         require_api_key: bool = True,
+        cache_dir: str | Path | None = None,
         transport: httpx.BaseTransport | None = None,
     ):
         if timeout <= 0 or not math.isfinite(timeout):
@@ -113,8 +118,13 @@ class ChatProvider:
         )
         self.max_completion_tokens, self.transport = max_completion_tokens, transport
         self.require_api_key = require_api_key
+        self.cache_dir = None if cache_dir is None else Path(cache_dir)
 
     def complete(self, messages, *, json_output=False) -> Completion:
+        cache_file = self._cache_file(messages, json_output)
+        cached = self._read_cache(cache_file)
+        if cached is not None:
+            return cached
         key = os.environ.get(self.api_key_env)
         if not key and self.require_api_key:
             raise ProviderError(f"missing credential environment variable: {self.api_key_env}")
@@ -182,6 +192,7 @@ class ChatProvider:
                 completion = self._parse_completion(response, attempt, budget)
                 if time.monotonic() >= deadline:
                     raise ProviderError("provider completion deadline exhausted")
+                self._write_cache(cache_file, completion)
                 return completion
             if not retryable or attempt == self.max_attempts:
                 raise ProviderError(error) from None
@@ -232,6 +243,56 @@ class ChatProvider:
                 # A missing/invalid usage record cannot be treated as a free call.
                 budget.observe_cost(None)
             raise ProviderError("provider returned invalid or incomplete completion") from None
+
+    def _cache_file(self, messages, json_output):
+        directory = self.cache_dir
+        if directory is None or directory.is_symlink():
+            return None
+        try:
+            material = json.dumps(
+                {
+                    "model": self.model,
+                    "temperature": self.temperature,
+                    "max_completion_tokens": self.max_completion_tokens,
+                    "json_output": json_output,
+                    "messages": messages,
+                },
+                sort_keys=True,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+        except (TypeError, ValueError):
+            return None
+        path = directory / f"{hashlib.sha256(material.encode()).hexdigest()}.json"
+        return None if path.is_symlink() else path
+
+    def _read_cache(self, path):
+        if path is None or not path.is_file():
+            return None
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            # A hit spends nothing. Token counts stay so the artifact still shows prompt size.
+            return Completion(
+                text=saved["text"],
+                input_tokens=saved.get("input_tokens"),
+                output_tokens=saved.get("output_tokens"),
+                cost=0,
+            )
+        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError, ValidationError):
+            return None
+
+    def _write_cache(self, path, completion):
+        if path is None:
+            return
+        write_json(
+            path,
+            {
+                "text": completion.text,
+                "input_tokens": completion.input_tokens,
+                "output_tokens": completion.output_tokens,
+                "cost": completion.cost,
+            },
+        )
 
 
 class EmbeddingProvider:

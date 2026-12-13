@@ -236,6 +236,42 @@ def test_reported_cost_counts_without_local_prices(monkeypatch):
         CURRENT_BUDGET.reset(token)
 
 
+def test_cached_completion_does_not_spend_again(tmp_path, monkeypatch):
+    from evalforge.budgets import CURRENT_BUDGET, RunBudget
+    from evalforge.models import ExecutionLimits
+
+    monkeypatch.setenv("TEST_KEY", "secret")
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content)["messages"][0]["content"])
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 4, "completion_tokens": 1, "cost": 0.2},
+            },
+        )
+
+    provider = ChatProvider(
+        model="openai/gpt-4.1-mini",
+        api_key_env="TEST_KEY",
+        cache_dir=tmp_path,
+        transport=httpx.MockTransport(handler),
+    )
+    budget = RunBudget(ExecutionLimits(max_observed_cost=0.2))
+    token = CURRENT_BUDGET.set(budget)
+    try:
+        assert provider.complete([{"role": "user", "content": "refund"}]).cost == 0.2
+        monkeypatch.delenv("TEST_KEY")
+        cached = provider.complete([{"role": "user", "content": "refund"}])
+        assert cached.text == "ok" and cached.cost == 0
+        assert budget.observed_cost == 0.2 and budget.requests == 1
+    finally:
+        CURRENT_BUDGET.reset(token)
+    assert calls == ["refund"]
+
+
 def test_embeddings_can_omit_role_prefixes_and_record_cost(monkeypatch):
     from evalforge.budgets import CURRENT_BUDGET, BudgetExceeded, RunBudget
     from evalforge.models import ExecutionLimits

@@ -209,7 +209,10 @@ def build_target(config: TargetConfig, *, base_dir: Path | None = None):
         snapshot["system_prompt"] = config.system_prompt
         return RAGTarget(
             retriever,
-            ChatProvider(**_chat_kwargs(config.provider)),
+            ChatProvider(
+                **_chat_kwargs(config.provider),
+                cache_dir=root / ".evalforge" / "completions",
+            ),
             top_k=config.top_k,
             system_prompt=config.system_prompt,
             repair_citations=config.repair_citations,
@@ -221,7 +224,13 @@ def build_target(config: TargetConfig, *, base_dir: Path | None = None):
             prompt = path.read_text(encoding="utf-8")
             snapshot["system_prompt"] = prompt
             snapshot["system_prompt_sha256"] = hashlib.sha256(prompt.encode()).hexdigest()
-        return LLMTarget(ChatProvider(**_chat_kwargs(config.provider)), prompt), snapshot
+        return LLMTarget(
+            ChatProvider(
+                **_chat_kwargs(config.provider),
+                cache_dir=(base_dir or Path.cwd()) / ".evalforge" / "completions",
+            ),
+            prompt,
+        ), snapshot
     module_name, separator, attribute = config.callable.partition(":")
     if not separator or not attribute:
         raise ValueError("local callable must be module:function")
@@ -235,13 +244,19 @@ def build_target(config: TargetConfig, *, base_dir: Path | None = None):
     return LocalTarget(partial(function, **config.parameters)), snapshot
 
 
-def build_evaluators(config: ExperimentConfig):
+def build_evaluators(config: ExperimentConfig, base_dir: Path | None = None):
     evaluators = []
+    cache_dir = None if base_dir is None else Path(base_dir) / ".evalforge" / "completions"
     for original in config.evaluators:
         spec = original.model_copy(deep=True)
         if spec.kind in {"judge", "faithfulness"}:
             spec.provider_config = config.judge_provider.model_dump(mode="json")
-            evaluators.append(LLMJudge(spec, ChatProvider(**_chat_kwargs(config.judge_provider))))
+            evaluators.append(
+                LLMJudge(
+                    spec,
+                    ChatProvider(**_chat_kwargs(config.judge_provider), cache_dir=cache_dir),
+                )
+            )
         elif spec.kind in AGENT_KINDS:
             evaluators.append(AgentEvaluator(spec))
         elif spec.kind in {"retrieval_recall", "retrieval_precision", "citation_validity"}:

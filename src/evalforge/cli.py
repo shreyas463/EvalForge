@@ -67,7 +67,7 @@ def _execute(args):
         dataset = load_jsonl(
             base / config.dataset, name=config.dataset_name, version=config.dataset_version
         )
-        evaluators = build_evaluators(config)
+        evaluators = build_evaluators(config, base_dir=base)
         # Build both before execution to catch configuration mistakes without spending model calls.
         selected = args.baseline_name or args.baseline_id
         baseline = None

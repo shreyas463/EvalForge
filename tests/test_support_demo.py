@@ -156,8 +156,9 @@ def test_complete_live_pipeline_with_controlled_http(tmp_path, monkeypatch, caps
         )
         == 0
     )
-    assert len(calls) == 48  # Seed pair: 32, candidate-only comparison: 16.
-    assert sum("response_format" in call for call in calls) == 24
+    # 32 seed calls plus 16 candidate calls, minus identical cached requests.
+    assert len(calls) == 26
+    assert sum("response_format" in call for call in calls) == 10
     assert "Support demo verified" in capsys.readouterr().out
 
 

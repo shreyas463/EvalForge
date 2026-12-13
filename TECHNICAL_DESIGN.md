@@ -26,7 +26,7 @@ Phase G now has an initial RAG slice, detailed below. Phase E (FastAPI/queue/wor
 
 Release 0.2.0 adds approved baseline selection by name/run ID and immutable approval history; Alembic initial-schema/adoption and baseline revisions; bounded concurrency; retryable-provider classification with Retry-After handling; shared request/time/observed-cost limits; local target keyword parameters; and prompt-file contents/hashes.
 
-The independent ForgeDesk demo (`src/evalforge/demos`, `examples/support`) implements an actual rule-based FAQ application and provider-backed prompt configurations. It evaluates eight authored cases, validates a seed pair, approves a saved baseline, runs only the candidate, and verifies the expected refund-category regression. The wrapper returns success only if the expected blocked regression is established. The offline application does not inspect case IDs, reference answers, or expected facts. The live version uses policy prompts, deterministic checks and a provider-backed judge; its complete 48-successful-call path is tested with controlled HTTP responses. No live paid validation is claimed because no credential was configured. Each live phase permits at most 40 provider attempts, including retries, with a 300-token output cap and cooperative 300-second deadline; this is not a dollar billing cap.
+The independent ForgeDesk demo (`src/evalforge/demos`, `examples/support`) implements an actual rule-based FAQ application and provider-backed prompt configurations. It evaluates eight authored cases, validates a seed pair, approves a saved baseline, runs only the candidate, and verifies the expected refund-category regression. The wrapper returns success only if the expected blocked regression is established. The offline application does not inspect case IDs, reference answers, or expected facts. The live version uses policy prompts, deterministic checks and a provider-backed judge; its two-phase path is tested with controlled HTTP responses. Identical requests are reused, so that test sees 26 network calls rather than 48. No live paid validation is claimed because no credential was configured. Each live phase permits at most 40 provider attempts, including retries, with a 300-token output cap and cooperative 300-second deadline; this is not a dollar billing cap.
 
 The GitHub Actions workflow runs the offline approved-baseline application demo in addition to the original fixture gates. Hosted dashboard, advanced RAG/agent features and API/worker services remain deferred.
 
@@ -53,7 +53,8 @@ The index cache key includes that choice. `examples/rag/openrouter.json` calls
 `openai/gpt-4.1-mini` at `https://openrouter.ai/api/v1` with BM25 only and a $1 observed-cost
 cap. Provider `usage.cost` is the recorded spend when it is a finite number; configured token
 prices are the fallback. Embedding calls update that shared total. Reports label each gate
-with the kind of evidence it measures. The dashboard edits baseline and candidate models
+with the kind of evidence it measures. Identical chat and judge requests are reused from
+`.evalforge/completions`; a cache hit is not billed and does not use a request. The dashboard edits baseline and candidate models
 separately, and source preview is explicitly BM25.
 The `rag` target reads only `case.input`, retrieves passages, and calls the configured chat
 provider with source IDs. It has no offline answer fallback. Typed optional `TargetResult.retrieval`
