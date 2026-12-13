@@ -46,7 +46,8 @@ vectors cache under `.evalforge/indexes` keyed by model and corpus hash. `semant
 scores cosine similarity between the answer and `reference_answer`. Citation checks accept
 `[source:ID]`, `(source: ID)`, and `source: ID`, including a retrieved document id. A single
 citation rewrite runs when passages were retrieved and the answer has no marker, unless the
-answer already says the documents are not enough. Chat
+answer already says the documents are not enough. A rewrite is kept only when every citation
+names a retrieved passage that shares a word with the answer. Chat
 completions with `finish_reason` `end_turn` are complete answers. `examples/rag/grok.json`
 points both calls at `https://api.x.ai/v1`. `prefix_roles` defaults true and sends
 `passage:` / `query:` text; set it false for embedding models that expect the raw string.

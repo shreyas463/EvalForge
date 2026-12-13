@@ -412,6 +412,32 @@ def test_citation_repair_skips_an_abstention(corpus):
     assert result.metadata["provider_attempts"] == 1
 
 
+def test_citation_repair_drops_an_unsupported_marker(corpus):
+    calls = []
+
+    class Misciting:
+        def complete(self, messages, *, json_output=False):
+            calls.append(messages[0]["content"])
+            if len(calls) == 1:
+                return Completion(text="Refunds last fourteen days.", input_tokens=10, cost=0.1)
+            passages = json.loads(messages[1]["content"])["passages"]
+            billing = next(item for item in passages if item["document_id"] == "billing.md")
+            return Completion(
+                text=f"Refunds last fourteen days. [source:{billing['chunk_id']}]",
+                input_tokens=5,
+                cost=0.05,
+            )
+
+    result = RAGTarget(BM25Retriever(corpus), Misciting(), top_k=2).execute(
+        EvalCase(id="q", input="refund invoices")
+    )
+    assert len(calls) == 2
+    assert result.output == "Refunds last fourteen days."
+    assert result.retrieval.citations == []
+    assert result.input_tokens == 15
+    assert result.cost == pytest.approx(0.15)
+
+
 def test_hybrid_search_finds_a_paraphrase_and_reuses_the_index(corpus, tmp_path):
     class Vectors:
         model = "v1"

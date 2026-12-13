@@ -281,6 +281,33 @@ def _insufficient(answer: str) -> bool:
     return any(phrase in folded for phrase in _INSUFFICIENT_ANSWER)
 
 
+_FUNCTION_WORDS = frozenset(
+    (
+        "a an the of to and or in on for from with is are be this that these those "
+        "you your it its can was were"
+    ).split()
+)
+
+
+def _content_words(text: str) -> set[str]:
+    return {word for word in tokens(text) if word not in _FUNCTION_WORDS}
+
+
+def _repair_is_grounded(answer: str, repaired: str, passages) -> bool:
+    """Keep a rewrite only when each citation names a passage that shares a word with the answer."""
+    cited = citations(repaired)
+    words = _content_words(answer)
+    if not cited or not words:
+        return False
+    for cite in cited:
+        matched = [
+            passage for passage in passages if cite in {passage.chunk_id, passage.document_id}
+        ]
+        if not matched or not any(_content_words(passage.text) & words for passage in matched):
+            return False
+    return True
+
+
 class RAGTarget:
     def __init__(
         self,
@@ -358,7 +385,8 @@ class RAGTarget:
                 )
             except ProviderError as exc:
                 return TargetResult(status="ERROR", error=str(exc), retrieval=trace)
-            text = repaired.text
+            if _repair_is_grounded(text, repaired.text, trace.passages):
+                text = repaired.text
             input_tokens = _add(input_tokens, repaired.input_tokens)
             output_tokens = _add(output_tokens, repaired.output_tokens)
             cost = _add(cost, repaired.cost)
