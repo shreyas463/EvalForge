@@ -75,7 +75,7 @@ uncalibrated model judgments. Reports preserve retrieved evidence for failed cas
 `examples/rag` contains independent policy documents and three labeled cases, a complete
 baseline corpus and a candidate missing the refund policy. The retrieval-only command makes
 no model calls; the answer/evaluation modes require a provider. Controlled HTTP tests verify
-label isolation and a missing-document regression. One OpenRouter run of `examples/rag/openrouter.json` on December 12, 2026 exited 1: recall and the required refund phrase fell from 1 to 0.667, citations and faithfulness stayed at 1, and the shared budget recorded about $0.003 across 13 requests. Other hosted configs have not had a live paid run.
+label isolation and a missing-document regression. One OpenRouter run of `examples/rag/openrouter.json` on December 12, 2026 exited 1: recall and the required refund phrase fell from 1 to 0.667, citations and faithfulness stayed at 1, and the shared budget recorded about $0.003 across 13 requests. `examples/rag/openrouter-nano.json` compares `openai/gpt-4.1-mini` and `openai/gpt-4.1-nano` on the complete document set. One run on December 13, 2026 exited 0 after about 13 seconds, 13 requests, and about $0.0026, with recall, citations, faithfulness, and the required phrases still at 1. The support live demo and `examples/chat-judge.json` have not had a live paid run.
 
 ## Local results dashboard (0.3.0)
 
