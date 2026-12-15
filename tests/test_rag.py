@@ -196,6 +196,8 @@ def test_citations_check_membership_not_truth(corpus):
     assert evaluator("citation_validity").evaluate(case, bad).score == 0
     absent = traced_target(corpus, output="No citation")
     assert evaluator("citation_validity").evaluate(case, absent).score == 0
+    refusal = traced_target(corpus, output="I do not know from these documents.")
+    assert evaluator("citation_validity").evaluate(case, refusal).score == 1
     assert evaluator("citation_validity", require_citations=False).evaluate(case, absent).score == 1
     assert citations("[source:a] [source:a] [source:b]") == ["a", "b"]
 

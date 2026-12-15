@@ -247,4 +247,5 @@ def test_baseline_error_report_is_visible(dataset):
     report = render_report(baseline, candidate, comparison)
     assert "Baseline target error [a]" in report
     assert "evidence: exact text match against the reference answer" in report
+    assert "accuracy=" in report.split("Aggregate quality by category:", 1)[1]
     assert comparison.status == "ERROR"

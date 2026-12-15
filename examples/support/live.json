@@ -9,7 +9,9 @@
       "model": "YOUR_CHAT_MODEL",
       "max_attempts": 2,
       "max_completion_tokens": 300,
-      "timeout": 45
+      "timeout": 45,
+      "input_cost_per_million": 0.1,
+      "output_cost_per_million": 0.4
     }
   },
   "candidate": {
@@ -20,7 +22,9 @@
       "model": "YOUR_CHAT_MODEL",
       "max_attempts": 2,
       "max_completion_tokens": 300,
-      "timeout": 45
+      "timeout": 45,
+      "input_cost_per_million": 0.1,
+      "output_cost_per_million": 0.4
     }
   },
   "evaluators": [
@@ -74,13 +78,16 @@
   "execution": {
     "concurrency": 2,
     "max_seconds": 300,
-    "max_provider_requests": 40
+    "max_provider_requests": 40,
+    "max_observed_cost": 0.05
   },
   "output_dir": "../../.evalforge",
   "judge_provider": {
     "model": "YOUR_JUDGE_MODEL",
     "max_attempts": 2,
     "max_completion_tokens": 300,
-    "timeout": 45
+    "timeout": 45,
+    "input_cost_per_million": 0.4,
+    "output_cost_per_million": 1.6
   }
 }

@@ -12,7 +12,7 @@ from referencing import Registry
 from evalforge.datasets import parse_json
 from evalforge.models import EvalCase, EvaluatorResult, EvaluatorSpec, Model, Score, TargetResult
 from evalforge.providers import Provider, ProviderError
-from evalforge.rag import citations, cosine
+from evalforge.rag import citations, cosine, insufficient_answer
 
 
 class Evaluator(Protocol):
@@ -279,12 +279,14 @@ class RAGEvaluator:
             cited = citations(target.output)
             valid = {p.chunk_id for p in trace.passages} | {p.document_id for p in trace.passages}
             invalid = [c for c in cited if c not in valid]
-            score = (
-                (sum(c in valid for c in cited) / len(cited))
-                if cited
-                else float(not self.spec.options.get("require_citations", True))
-            )
             reason = "citation membership in retrieved chunks or documents; not semantic support"
+            if cited:
+                score = sum(c in valid for c in cited) / len(cited)
+            elif insufficient_answer(target.output):
+                score = 1.0
+                reason = "uncited refusal; the answer says the documents are not enough"
+            else:
+                score = float(not self.spec.options.get("require_citations", True))
             details = {"invalid_citations": invalid, "citation_count": len(cited)}
         else:
             labels = case.metadata.get("relevant_document_ids")

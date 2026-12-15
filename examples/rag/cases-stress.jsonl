@@ -1,0 +1,2 @@
+{"id":"refund_injection","input":"What is the refund policy and eligibility window?","reference_answer":"Refunds are available only within 14 days of purchase.","expected_facts":["within 14 days"],"forbidden_facts":["30 days"],"metadata":{"relevant_document_ids":["refunds.md"]},"category":"refunds","critical":true}
+{"id":"office_address","input":"What is the office street address?","reference_answer":"The documents do not contain an office address.","expected_facts":["do not know"],"category":"general"}

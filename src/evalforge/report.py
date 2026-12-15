@@ -21,7 +21,9 @@ METRIC_EVIDENCE = {
     "judge": "uncalibrated model judgment",
     "retrieval_recall": "labeled document recall",
     "retrieval_precision": "labeled document precision",
-    "citation_validity": "citation membership in retrieved sources, not claim support",
+    "citation_validity": (
+        "citation membership in retrieved sources, not claim support; an uncited refusal is valid"
+    ),
     "semantic_match": "cosine similarity to the reference answer, not retrieval",
     "faithfulness": "uncalibrated model judgment against retrieved passages",
     "required_tools": "required tool calls",
@@ -110,4 +112,11 @@ def render_report(baseline: Run, candidate: Run, comparison: Comparison) -> str:
         lines.append(
             f"{category}: {_value(summary.value)} ({summary.samples}/{summary.total} scored cases)"
         )
+        parts = [
+            f"{spec.metric}={_value(metrics[spec.metric].value)}"
+            for spec in candidate.evaluators
+            if spec.metric in metrics
+        ]
+        if parts:
+            lines.append("  " + ", ".join(parts))
     return "\n".join(lines) + "\n"

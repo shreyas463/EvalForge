@@ -276,7 +276,7 @@ _INSUFFICIENT_ANSWER = (
 )
 
 
-def _insufficient(answer: str) -> bool:
+def insufficient_answer(answer: str) -> bool:
     folded = answer.casefold()
     return any(phrase in folded for phrase in _INSUFFICIENT_ANSWER)
 
@@ -359,7 +359,7 @@ class RAGTarget:
             self.repair_citations
             and trace.passages
             and not citations(text)
-            and not _insufficient(text)
+            and not insufficient_answer(text)
         ):
             try:
                 repaired = self.provider.complete(

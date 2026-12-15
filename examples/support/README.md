@@ -36,7 +36,15 @@ python -m evalforge.demos.workflow --live \
 
 For another compatible endpoint, add `--base-url URL --api-key-env YOUR_CREDENTIAL_VARIABLE_NAME`. `live.json` combines deterministic checks with a structured correctness judge. Prompt file contents and hashes, model/provider settings, judge specs, outputs, usage and scores are saved. If the initial baseline does not pass, it is not approved and the candidate phase does not run. If a live model does not exhibit the intended refund regression, the wrapper fails rather than claiming success.
 
-**No live paid calls have been validated yet.** The two-phase workflow asks for 32 seed calls plus 16 candidate-only calls. Identical chat and judge requests are reused, so the controlled test records 26 network calls. Each phase shares a maximum of 40 provider attempts (including retries), so the complete workflow can issue at most 80 attempts. Output is capped at 300 completion tokens per attempt; the phase deadline is 300 seconds. Those request/output limits are not a dollar spending cap. No pricing is assumed. Use provider-side spending limits for financial controls, or configure observed-cost limits and both token prices before running.
+The two-phase workflow asks for 32 seed calls plus 16 candidate-only calls. Identical chat and judge requests are reused, so the controlled test records 26 network calls. Each phase shares a maximum of 40 provider attempts (including retries), so the complete workflow can issue at most 80 attempts. Output is capped at 300 completion tokens per attempt; the phase deadline is 300 seconds. `live.json` also sets `max_observed_cost` to $0.05. Answer prices are the nano fallback ($0.10 / $0.40 per million) and the judge fallback is mini ($0.40 / $1.60). A reported `usage.cost` replaces those prices. For OpenRouter:
+
+```bash
+python -m evalforge.demos.workflow --live \
+  --model openai/gpt-4.1-nano --judge-model openai/gpt-4.1-mini \
+  --base-url https://openrouter.ai/api/v1 --api-key-env OPENROUTER_API_KEY
+```
+
+One live run of that command on December 14, 2026 exited 0. The 14-day baseline passed and was approved. The 30-day prompt answered both refund questions with 30 days, so the refund gate failed as the demo requires. The two phases made 27 requests and cost about $0.0025, under the $0.05 cap.
 
 For interactive provider-backed answers without evaluation:
 

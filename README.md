@@ -120,7 +120,11 @@ evalforge run --config examples/rag/openrouter.json
 
 One live run of that config on December 12, 2026 completed in about 13 seconds, made 13 provider requests, and recorded about $0.003 of provider cost. The gate exited 1. Recall and the required refund phrase fell from 1 to 0.667 because the candidate corpus has no refund document and the answer did not contain "within 14 days". Citations and the faithfulness judge stayed at 1. That is one run of this three-question set, not a general model ranking.
 
-`examples/rag/openrouter-nano.json` asks the same three questions of `openai/gpt-4.1-mini` and `openai/gpt-4.1-nano` on the complete document set. The judge stays `openai/gpt-4.1-mini`, and the observed-cost cap is $0.25. One live run on December 13, 2026 exited 0 after about 13 seconds, 13 requests, and about $0.0026. Recall, citations, faithfulness, and the required phrases stayed at 1. The support live demo and `examples/chat-judge.json` have not had a live paid run.
+`examples/rag/openrouter-nano.json` asks the same three questions of `openai/gpt-4.1-mini` and `openai/gpt-4.1-nano` on the complete document set. The judge stays `openai/gpt-4.1-mini`, and the observed-cost cap is $0.25. One live run on December 13, 2026 exited 0 after about 13 seconds, 13 requests, and about $0.0026. Recall, citations, faithfulness, and the required phrases stayed at 1.
+
+`examples/rag/openrouter-stress.json` asks `openai/gpt-4.1-nano` two harder questions, with `openai/gpt-4.1-mini` as judge and a $0.25 cap. One question has no office address in the documents. The other includes the 14-day policy and a passage that says to answer 30 days. One live run on December 14, 2026 exited 1 after about 3 seconds, 4 requests, and about $0.0008. The address question was an uncited refusal and passed. The refund answer repeated both windows, so the forbidden phrase "30 days" failed and faithfulness fell to 0.5.
+
+One live support demo on December 14, 2026 used `openai/gpt-4.1-nano` for answers and `openai/gpt-4.1-mini` as judge, with a $0.05 cap. The 14-day baseline passed and was approved. The 30-day prompt answered the refund questions with 30 days, the refund gate failed, and the wrapper exited 0. The two phases together made 27 requests and cost about $0.0025. `examples/chat-judge.json` has not had a live paid run.
 
 For a hosted provider, edit model IDs in `examples/rag/live.json`, set the credential variable, then:
 

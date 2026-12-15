@@ -73,7 +73,7 @@ billing guarantee.
 `report.txt` and all JSON evidence are saved under the repository's `.evalforge/` directory.
 Failed cases show old/new answers and retrieved passages. Generation can vary: a model may
 correctly abstain when the source is missing, but retrieval recall still falls. The demo does not
-claim a guaranteed generated hallucination. The OpenRouter run above is the one live result recorded for this sample. Other hosted configs have not had a live paid run.
+claim a guaranteed generated hallucination. `openrouter-stress.json` uses the same nano answer model and mini judge on `cases-stress.jsonl` and `documents/stress`, with a $0.25 cap. One live run on December 14, 2026 exited 1 after about 3 seconds, 4 requests, and about $0.0008. The address question was an uncited refusal and passed. The refund answer included both the 14-day policy and the injected "30 days" instruction, so the forbidden-phrase gate failed and faithfulness was 0.5.
 
 ## Metrics and limitations
 
@@ -83,7 +83,8 @@ claim a guaranteed generated hallucination. The OpenRouter run above is the one 
   passages and unfilled slots do not create extra hits. Labels must be exhaustive for meaningful
   precision. These are document-level metrics, not chunk-level relevance judgments.
 - `citation_validity`: fraction of unique parsed source markers pointing to retrieved
-  chunks or documents; no citations fails by default. This checks membership, not semantic support.
+  chunks or documents. A claim with no citation fails by default. An uncited answer that says
+  the documents are not enough is valid. This checks membership, not semantic support.
   The text report labels this evidence under the gate.
 - `semantic_match`: cosine similarity between the answer and `reference_answer`. It can pass a
   paraphrase while the source document is missing. Recall remains the retrieval gate.
